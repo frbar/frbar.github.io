@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fr">
 <head>
-<!-- Mochi & les Mots — build 2026-12-12 21:30:12 -->
+<!-- Mochi & les Mots — build 2026-12-14 19:42:32 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbf3e4">
@@ -572,6 +572,24 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
   .path-node { width: 94%; }
 }
 
+/* ---------- Défi quotidien ---------- */
+
+.daily-card {
+  background: var(--card); border-radius: var(--radius); padding: 12px 16px; margin: 10px 0 16px;
+  box-shadow: var(--shadow); border: 2px dashed #f2b5c4;
+}
+.daily-card.won { border-style: solid; border-color: #7cc49a; background: #f1fbf4; }
+.daily-head { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 1.1em; }
+.daily-head b { color: var(--wood); }
+.daily-rule { margin: 4px 0 8px; font-size: .95em; }
+.daily-rule small { color: var(--ink-soft); }
+.daily-bar { height: 12px; border-radius: 999px; background: var(--paper); overflow: hidden; }
+.daily-bar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #f28482, #f6bd60); transition: width .6s; }
+.daily-card.won .daily-bar span { background: #7cc49a; }
+.daily-status { margin-top: 6px; font-weight: 600; font-size: .95em; }
+.daily-line { background: var(--paper); border-radius: 12px; padding: 8px 12px; margin: 10px 0; font-weight: 600; font-size: .95em; }
+.daily-line.won { background: #e3f6ea; }
+
 </style>
 </head>
 <body>
@@ -640,6 +658,9 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
       positions: {},    // id d'objet -> { x, y, z } choisis avec la baguette magique
       trophies: [],     // ids des trophées gagnés
       streak: { last: null, days: 0, best: 0 },
+      // Défi quotidien : parties complètes du jour (hors rattrapage) et bonnes réponses.
+      daily: { day: null, sessions: 0, right: 0, total: 0, won: false },
+      dailyWins: 0,
       introDone: false,
     };
   }
@@ -651,6 +672,7 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
     if (!data || typeof data !== 'object') return base;
     const out = Object.assign(base, data);
     out.streak = Object.assign(defaultSave().streak, data.streak || {});
+    out.daily = Object.assign(defaultSave().daily, data.daily || {});
     ['owned', 'stored', 'trophies'].forEach(k => { if (!Array.isArray(out[k])) out[k] = []; });
     if (!out.lessons || typeof out.lessons !== 'object') out.lessons = {};
     if (!out.positions || typeof out.positions !== 'object') out.positions = {};
@@ -814,6 +836,32 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
 
   function maxStars() { return exercises.length * 3; }
 
+  /* Défi quotidien : 5 parties complètes le même jour avec plus de 80 % de bonnes réponses
+     (sur l'ensemble des parties du jour) → gros bonus, une fois par jour. */
+  const DAILY = { goal: 5, rate: 80, bonus: 200 };
+
+  function dailyState() {
+    const d = save.daily;
+    if (d.day !== today()) Object.assign(d, { day: today(), sessions: 0, right: 0, total: 0, won: false });
+    return d;
+  }
+
+  function dailyRate(d) { return d.total ? Math.round((d.right / d.total) * 100) : 0; }
+
+  // Enregistre une partie complète ; renvoie true si le défi vient d'être réussi.
+  function recordDaily(right, total) {
+    const d = dailyState();
+    d.sessions++;
+    d.right += right;
+    d.total += total;
+    if (!d.won && d.sessions >= DAILY.goal && d.right * 100 > d.total * DAILY.rate) {
+      d.won = true;
+      save.dailyWins = (save.dailyWins || 0) + 1;
+      return true;
+    }
+    return false;
+  }
+
   window.ReviFun = {
     registerExercise,
     registerItem,
@@ -842,6 +890,10 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
     dayLabel,
     totalStars,
     maxStars,
+    DAILY,
+    dailyState,
+    dailyRate,
+    recordDaily,
   };
 })();
 
@@ -1827,6 +1879,18 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
 
   /* ---------- Résultats & récompenses ---------- */
 
+  // Où en est le défi quotidien (écran de résultats).
+  function dailyLine() {
+    const d = R.dailyState();
+    const { goal, rate, bonus } = R.DAILY;
+    if (d.won) return `<div class="daily-line won">🎯 Défi du jour réussi : +${bonus} 🐟 gagnés aujourd'hui !</div>`;
+    const left = Math.max(0, goal - d.sessions);
+    const tip = left
+      ? `encore ${left} partie${left > 1 ? 's' : ''}`
+      : `remonte au-dessus de ${rate} % !`;
+    return `<div class="daily-line">🎯 Défi du jour : ${Math.min(d.sessions, goal)}/${goal} parties · ${R.dailyRate(d)} % de réussite — ${tip}</div>`;
+  }
+
   function finish() {
     const s = R.save;
     const { ex, results, retry } = state;
@@ -1849,6 +1913,11 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
       s.streak.last = today;
       s.streak.best = Math.max(s.streak.best, s.streak.days);
       rewards.push({ label: `Défi du jour (série : ${s.streak.days} jour${s.streak.days > 1 ? 's' : ''} 🔥)`, fish: REWARD.daily });
+    }
+    // Défi quotidien (parties complètes seulement : le rattrapage ne compte pas).
+    if (!retry && R.recordDaily(score, total)) {
+      const d = R.dailyState();
+      rewards.push({ label: `🎯 Défi quotidien réussi ! (${d.sessions} parties, ${R.dailyRate(d)} %)`, fish: R.DAILY.bonus });
     }
     const totalFish = rewards.reduce((a, r) => a + r.fish, 0);
 
@@ -1900,6 +1969,7 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
             ${rewards.map(r => `<div class="reward-line"><span>${esc(r.label)}</span><b>+${r.fish} 🐟</b></div>`).join('')}
             <div class="reward-line total"><span>Total gagné</span><b>+${totalFish} 🐟</b></div>
           </div>
+          ${dailyLine()}
           ${newTrophies.map(t => `<div class="new-trophy">🏆 Nouveau trophée : <b>${esc(t.name)}</b></div>`).join('')}
           ${!retry && score >= 8 ? `<div class="omikuji">
             <button class="btn omikuji-btn" type="button"><span class="box">🎋</span> Tirer un omikuji (papier de chance)</button>
@@ -4812,6 +4882,1664 @@ ReviFun.registerExercise({
 });
 
 </script>
+<script>/* data/exercises/50-volcan-passe-compose.js */
+// Monde « Le volcan du passé composé » : 20 leçons (leçon 54 du manuel).
+// Peu de saisie au clavier : surtout des choix de terminaisons avec pièges.
+(function () {
+  const CHAPTER = 'Le volcan du passé composé';
+  // Choix : avec 3-4 options, la bonne réponse est la 1re (les boutons sont mélangés à l'affichage).
+  // Avec 2 options (ordre fixe), on donne la réponse explicitement.
+  const C = (text, options, explain, answer) => ({ type: 'choice', text, options, answer: answer || options[0], explain });
+  const P = (prompt, options, explain, answer) => ({ type: 'choice', prompt, options, answer: answer || options[0], explain });
+  const CP = (prompt, text, options, explain, answer) => ({ type: 'choice', prompt, text, options, answer: answer || options[0], explain });
+  const E = (text, explain) => ({ type: 'errors', text, explain });
+  const S = (prompt, buckets, items, explain, fills) => {
+    const q = { type: 'sort', prompt, buckets, items: items.map(([t, b]) => ({ t, b })), explain };
+    if (fills) q.fills = fills;
+    return q;
+  };
+  const M = (prompt, pairs, explain) => ({ type: 'match', prompt, pairs, explain });
+  const L = (o) => ReviFun.registerExercise({
+    id: o.id, chapter: CHAPTER, order: o.order, title: o.title, subtitle: 'Volcan · ' + o.sub,
+    emoji: o.emoji, color: o.color,
+    sheet: { intro: o.intro, cards: o.cards.map(([emoji, title, html]) => ({ emoji, title, html })), trick: o.trick },
+    questions: o.q,
+  });
+
+  const RULE = `<div class="big-rule">auxiliaire <b>être</b> ou <b>avoir</b> au <b>présent</b> + <b>participe passé</b></div>`;
+
+  /* 1 ------------------------------------------------------------------ */
+  L({
+    id: 'pcv-formation', order: 500, emoji: '🌋', color: '#b91c1c',
+    title: 'Le passé composé, c\'est quoi ?', sub: 'deux morceaux collés',
+    intro: 'Bienvenue au pied du <b>volcan du passé composé</b> ! Pour grimper, il faut d\'abord savoir le reconnaître : c\'est un temps en <b>deux morceaux</b>.',
+    cards: [
+      ['🧩', 'La formation', `${RULE}<ul><li class="ok-ex">j'<span class="hl">ai vu</span></li><li class="ok-ex">je <span class="hl">suis venu</span></li><li class="ok-ex">tu <span class="hl">as pris</span></li></ul>`],
+      ['🔍', 'Deux mots, pas un', `<p>Le passé composé est un temps <b>composé</b> : il faut toujours l'auxiliaire <b>ET</b> le participe.</p><ul><li class="ok-ex">Il <span class="hl">a téléphoné</span>.</li><li class="ko-ex">Il téléphona. <small>(passé simple, un seul mot)</small></li></ul>`],
+    ],
+    trick: 'Passé <b>composé</b> = <b>composé</b> de deux morceaux, comme un sushi : le riz (l\'auxiliaire) + le poisson (le participe) 🍣.',
+    q: [
+      P('Le passé composé est formé de…', ['l\'auxiliaire au présent + le participe passé', 'l\'auxiliaire à l\'imparfait + l\'infinitif', 'un seul mot avec une terminaison'], 'Auxiliaire être ou avoir au présent + participe passé.'),
+      P('Quelle forme est au passé composé ?', ['nous avons joué', 'nous jouions', 'nous jouâmes', 'nous jouons'], 'Avons (auxiliaire avoir au présent) + joué (participe).'),
+      P('Quelle forme est au passé composé ?', ['elle est partie', 'elle partait', 'elle partit', 'elle part'], 'Est (être au présent) + partie (participe).'),
+      P('Quelle forme est au passé composé ?', ['tu as pris', 'tu prenais', 'tu pris', 'tu prends'], 'As (avoir au présent) + pris.'),
+      P('Dans « ils ont mangé », quel est l\'auxiliaire ?', ['ont', 'mangé', 'ils'], '« ont » = avoir au présent.'),
+      P('Dans « je suis tombé », quel est le participe passé ?', ['tombé', 'suis', 'je'], 'Le participe vient après l\'auxiliaire.'),
+      P('Les deux auxiliaires du passé composé sont…', ['être et avoir', 'aller et venir', 'faire et dire'], 'Toujours être ou avoir.'),
+      P('Dans « Il m\'a téléphoné », l\'auxiliaire « a » est conjugué…', ['au présent', 'à l\'imparfait', 'au futur'], 'Au passé composé, l\'auxiliaire est toujours au présent.'),
+      S('Passé composé ou pas ?', ['Passé composé', 'Autre temps'], [['j\'ai vu', 0], ['je vis', 1], ['nous sommes venus', 0], ['nous venions', 1], ['vous avez fini', 0], ['vous finissez', 1], ['elles sont restées', 0]], 'Passé composé = auxiliaire au présent + participe.'),
+      S('Auxiliaire être ou avoir ?', ['avoir', 'être'], [['ai', 0], ['suis', 1], ['as', 0], ['es', 1], ['ont', 0], ['sont', 1], ['avons', 0], ['sommes', 1]], 'ai, as, a, avons, avez, ont → avoir ; suis, es, est, sommes, êtes, sont → être.'),
+      E('Hier, le chat [à|a] mangé mon goûter.', '« a » auxiliaire avoir, sans accent (on peut dire « avait »).'),
+      P('« Il est venu à la maison » : combien de mots forment le verbe ?', ['2 : est venu', '1 : venu', '3 : est venu à'], 'Auxiliaire + participe = 2 mots.'),
+    ],
+  });
+
+  /* 2 ------------------------------------------------------------------ */
+  L({
+    id: 'pcv-auxiliaire-avoir', order: 510, emoji: '🪨', color: '#9a3412',
+    title: 'L\'auxiliaire avoir', sub: 'ai, as, a, avons, avez, ont',
+    intro: 'Premier rocher du volcan : l\'auxiliaire <b>avoir</b> au présent. Si tu te trompes d\'auxiliaire, tout le passé composé dégringole !',
+    cards: [
+      ['📋', 'Avoir au présent', `<div class="table-wrap"><table><tr><td>j'<span class="hl">ai</span> joué</td><td>nous <span class="hl">avons</span> joué</td></tr><tr><td>tu <span class="hl">as</span> joué</td><td>vous <span class="hl">avez</span> joué</td></tr><tr><td>il, elle <span class="hl">a</span> joué</td><td>ils, elles <span class="hl">ont</span> joué</td></tr></table></div>`],
+      ['⚠️', 'Les pièges', `<ul><li class="ko-ex">il à joué</li><li class="ok-ex">il a joué <small>(on peut dire « il avait »)</small></li><li class="ko-ex">ils on joué</li><li class="ok-ex">ils ont joué <small>(on peut dire « ils avaient »)</small></li></ul>`],
+    ],
+    trick: '<b>a</b> sans accent et <b>ont</b> avec un t : remplace par <b>avait / avaient</b>. Si ça marche, c\'est l\'auxiliaire avoir 😼.',
+    q: [
+      C('Tu ___ gagné la course !', ['as', 'a', 'à', 'es'], 'Avec tu : tu as.'),
+      C('Mochi ___ attrapé une souris.', ['a', 'à', 'as', 'ont'], 'Il (Mochi) a : on peut dire « avait ».'),
+      C('Nous ___ regardé un film.', ['avons', 'avez', 'ont', 'sommes'], 'Avec nous : nous avons.'),
+      C('Vous ___ trouvé la clé ?', ['avez', 'avons', 'avé', 'êtes'], 'Avec vous : vous avez.'),
+      C('Les enfants ___ chanté à la fête.', ['ont', 'on', 'a', 'sont'], 'Ils ont (= ils avaient), avec un t.'),
+      C('J\'___ fini mes devoirs.', ['ai', 'ais', 'es', 'est'], 'Avec je : j\'ai.'),
+      C('Elles ___ oublié leur sac.', ['ont', 'on', 'onts', 'a'], 'Elles ont : on peut dire « elles avaient ».'),
+      C('Léa ___ dessiné un dragon.', ['a', 'à', 'as', 'ait'], 'Léa a dessiné = Léa avait dessiné.'),
+      E('Mes copains [on|ont] joué au foot et Tom [à|a] marqué.', 'ont = avaient ; a = avait.'),
+      E('Tu [a|as] perdu ? Nous, nous [avont|avons] gagné !', 'tu as ; nous avons.'),
+      M('Relie le sujet à l\'auxiliaire avoir', [['je (j\')', 'ai'], ['tu', 'as'], ['il', 'a'], ['nous', 'avons'], ['vous', 'avez'], ['ils', 'ont']], 'ai, as, a, avons, avez, ont.'),
+      S('Complète avec le bon auxiliaire', ['a', 'ont'], [['Le chien ___ aboyé.', 0], ['Les oiseaux ___ chanté.', 1], ['Ma sœur ___ ri.', 0], ['Mes parents ___ applaudi.', 1], ['Elles ___ dansé.', 1]], 'Un seul → a ; plusieurs → ont.'),
+    ],
+  });
+
+  /* 3 ------------------------------------------------------------------ */
+  L({
+    id: 'pcv-auxiliaire-etre', order: 520, emoji: '🔥', color: '#c2410c',
+    title: 'L\'auxiliaire être', sub: 'suis, es, est, sommes, êtes, sont',
+    intro: 'Deuxième rocher : l\'auxiliaire <b>être</b> au présent. Il sert surtout pour les verbes de <b>mouvement</b> : aller, venir, partir, tomber…',
+    cards: [
+      ['📋', 'Être au présent', `<div class="table-wrap"><table><tr><td>je <span class="hl">suis</span> venu</td><td>nous <span class="hl">sommes</span> venus</td></tr><tr><td>tu <span class="hl">es</span> venu</td><td>vous <span class="hl">êtes</span> venus</td></tr><tr><td>il <span class="hl">est</span> venu</td><td>ils <span class="hl">sont</span> venus</td></tr></table></div>`],
+      ['⚠️', 'Les pièges', `<ul><li class="ko-ex">il et parti</li><li class="ok-ex">il est parti <small>(on peut dire « il était »)</small></li><li class="ko-ex">ils son partis</li><li class="ok-ex">ils sont partis</li></ul>`],
+    ],
+    trick: '<b>est</b> et <b>sont</b> : remplace par <b>était / étaient</b>. Si la phrase tient debout, c\'est bien l\'auxiliaire être 🌋.',
+    q: [
+      C('Je ___ allé au parc.', ['suis', 'es', 'est', 'ai'], 'Avec je : je suis.'),
+      C('Tu ___ arrivé en retard.', ['es', 'est', 'et', 'ai'], 'Avec tu : tu es.'),
+      C('Le chat ___ monté sur le toit.', ['est', 'et', 'es', 'ait'], 'Il est (= il était) monté.'),
+      C('Nous ___ partis tôt.', ['sommes', 'somme', 'avons', 'êtes'], 'Avec nous : nous sommes.'),
+      C('Vous ___ venus en bus ?', ['êtes', 'étes', 'été', 'ête'], 'Avec vous : vous êtes (accent circonflexe).'),
+      C('Mes cousines ___ restées dîner.', ['sont', 'son', 'ont', 'est'], 'Elles sont (= étaient) restées.'),
+      C('Le vase ___ tombé.', ['est', 'et', 'ai', 'es'], 'Le vase est (= était) tombé.'),
+      C('Les élèves ___ sortis dans la cour.', ['sont', 'son', 'est', 'ont'], 'Ils sont sortis.'),
+      E('Ma sœur [et|est] partie et mes frères [son|sont] restés.', 'est = était ; sont = étaient.'),
+      E('Nous [somme|sommes] arrivés et vous, vous [ête|êtes] entrés.', 'nous sommes ; vous êtes.'),
+      M('Relie le sujet à l\'auxiliaire être', [['je', 'suis'], ['tu', 'es'], ['elle', 'est'], ['nous', 'sommes'], ['vous', 'êtes'], ['elles', 'sont']], 'suis, es, est, sommes, êtes, sont.'),
+      S('est ou sont ?', ['est', 'sont'], [['Le bus ___ passé.', 0], ['Les feuilles ___ tombées.', 1], ['Mon oncle ___ venu.', 0], ['Les chats ___ rentrés.', 1], ['Lina ___ née en mai.', 0]], 'Un seul → est ; plusieurs → sont.'),
+    ],
+  });
+
+  /* 4 ------------------------------------------------------------------ */
+  L({
+    id: 'pcv-participe-e', order: 530, emoji: '🧨', color: '#dc2626',
+    title: 'Participe en -é', sub: 'chanté, pas chanter',
+    intro: 'Les verbes en <b>-er</b> (1er groupe et aller) ont un participe passé en <b>-é</b>. Mais attention : à l\'oreille, chanté, chanter, chantez et chantai se ressemblent tous !',
+    cards: [
+      ['🎯', 'La règle', `<div class="big-rule">verbe en -er → participe en <span class="hl">-é</span></div><ul><li class="ok-ex">j'ai chant<span class="hl">é</span></li><li class="ok-ex">il est all<span class="hl">é</span></li></ul>`],
+      ['🪤', 'Les sosies', `<ul><li class="ko-ex">j'ai chanter</li><li class="ko-ex">j'ai chantez</li><li class="ko-ex">j'ai chantai</li><li class="ok-ex">j'ai chanté</li></ul>`],
+    ],
+    trick: 'Remplace par <b>vendu</b> (ou <b>pris</b>) : « j\'ai <b>vendu</b> » → participe → <b>-é</b>. Si c\'est « <b>vendre</b> » qui va, c\'est l\'infinitif <b>-er</b> 🧠.',
+    q: [
+      C('J\'ai ___ mes clés.', ['cherché', 'chercher', 'cherchez', 'cherchai'], 'Après l\'auxiliaire : participe -é (j\'ai pris).'),
+      C('Nous avons ___ toute la nuit.', ['dansé', 'danser', 'dansez', 'dansés'], 'Avec avoir, participe -é sans accord.'),
+      C('Il est ___ à la piscine.', ['allé', 'aller', 'allez', 'allai'], 'Être + participe : allé.'),
+      C('Tu as ___ ton frère ?', ['appelé', 'appeler', 'appelez', 'appellé'], 'Participe d\'appeler : appelé (un seul l).'),
+      C('Le maître a ___ la leçon.', ['expliqué', 'expliquer', 'expliquait', 'expliquez'], 'Le maître a vendu → expliqué.'),
+      C('Vous avez ___ le gâteau ?', ['goûté', 'goûter', 'goûtez', 'goûtai'], 'Même avec « vous », le participe reste -é.'),
+      C('Je vais ___ mes amis.', ['inviter', 'invité', 'invitez', 'invitai'], 'Piège ! Pas d\'auxiliaire : « je vais vendre » → infinitif -er.'),
+      C('Elles ont ___ un bonhomme de neige.', ['fabriqué', 'fabriquer', 'fabriquées', 'fabriquent'], 'Avec avoir, pas d\'accord avec le sujet : fabriqué.'),
+      E('Hier, j\'ai [jouer|joué] puis j\'ai [regarder|regardé] un dessin animé.', 'j\'ai pris → joué, regardé.'),
+      E('Nous avons [mangez|mangé] et nous voulons jouer encore.', 'Après avons : participe -é ; après voulons : infinitif.'),
+      S('-é ou -er ?', ['-é', '-er'], [['J\'ai port___ le sac.', 0], ['Il faut port___ le sac.', 1], ['Tu as gagn___.', 0], ['Tu vas gagn___.', 1], ['Ils ont cri___.', 0], ['Ils veulent cri___.', 1]], 'Après avoir/être : -é. Après un autre verbe : -er.', ['é', 'er']),
+      P('Quel est le participe passé de « aller » ?', ['allé', 'allu', 'allait', 'aller'], 'Aller se comporte comme un verbe en -er : allé.'),
+    ],
+  });
+
+  /* 5 ------------------------------------------------------------------ */
+  L({
+    id: 'pcv-participe-i', order: 540, emoji: '🪵', color: '#b45309',
+    title: 'Participe en -i', sub: 'fini, choisi, parti',
+    intro: 'Les verbes du <b>2e groupe</b> (finir, choisir, grandir…) et quelques autres (partir, dormir, sortir…) ont un participe en <b>-i</b>. Le piège : le <b>s</b> ou le <b>t</b> qui veulent se glisser à la fin.',
+    cards: [
+      ['🎯', 'La règle', `<div class="big-rule">finir → fin<span class="hl">i</span> · partir → part<span class="hl">i</span> · dormir → dorm<span class="hl">i</span></div>`],
+      ['🪤', 'Les intrus', `<ul><li class="ko-ex">j'ai finis</li><li class="ko-ex">il a finit</li><li class="ok-ex">j'ai fini, il a fini</li></ul><p><small>finis, finit = présent (je finis, il finit).</small></p>`],
+    ],
+    trick: 'Mets au féminin : une chose fin<b>ie</b> → pas de s, pas de t → <b>fini</b>. Pareil pour chois<b>ie</b> → <b>choisi</b> 🎀.',
+    q: [
+      C('J\'ai ___ mon livre.', ['fini', 'finis', 'finit', 'finé'], 'Une chose finie → fini.'),
+      C('Tu as ___ le bon chemin.', ['choisi', 'choisis', 'choisit', 'choisé'], 'Une chose choisie → choisi.'),
+      C('Le bébé a bien ___.', ['dormi', 'dormis', 'dormit', 'dormé'], 'Dormir → dormi.'),
+      C('Mon frère a ___ de dix centimètres !', ['grandi', 'grandit', 'grandis', 'grandé'], 'Grandir → grandi.'),
+      C('Ils ont ___ à l\'examen.', ['réussi', 'réussit', 'réussis', 'réussé'], 'Réussir → réussi.'),
+      C('Nous avons ___ la porte du jardin.', ['franchi', 'franchis', 'franchit', 'franché'], 'Une porte franchie → franchi.'),
+      C('Le ciel a ___ au coucher du soleil.', ['rougi', 'rougit', 'rougis', 'rougé'], 'Rougir → rougi.'),
+      C('Elle a ___ quand on l\'a chatouillée.', ['ri', 'rit', 'ris', 'rié'], 'Rire → ri (tout court !).'),
+      E('Il a [finit|fini] ses frites et il a [choisit|choisi] une glace.', 'fini, choisi : pas de t.'),
+      E('J\'ai [dormis|dormi] puis j\'ai [obéis|obéi] à maman.', 'dormi, obéi : pas de s.'),
+      M('Relie l\'infinitif au participe', [['finir', 'fini'], ['servir', 'servi'], ['bâtir', 'bâti'], ['nourrir', 'nourri'], ['applaudir', 'applaudi']], 'Participe en -i, sans lettre muette.'),
+      S('Participe passé ou présent ?', ['Passé composé', 'Présent'], [['il a fini', 0], ['il finit', 1], ['tu as choisi', 0], ['tu choisis', 1], ['j\'ai grandi', 0], ['je grandis', 1]], 'Avec l\'auxiliaire : participe en -i tout court.'),
+    ],
+  });
+
+  /* 6 ------------------------------------------------------------------ */
+  L({
+    id: 'pcv-participe-u', order: 550, emoji: '🪨', color: '#78350f',
+    title: 'Participe en -u', sub: 'vu, lu, bu, venu…',
+    intro: 'Beaucoup de verbes du <b>3e groupe</b> ont un participe en <b>-u</b>. Facile ? Oui… sauf quand un <b>s</b>, un <b>t</b> ou un <b>-é</b> pirate s\'invite !',
+    cards: [
+      ['📋', 'Les participes en -u', `<div class="table-wrap"><table><tr><td>voir → <span class="hl">vu</span></td><td>lire → <span class="hl">lu</span></td><td>boire → <span class="hl">bu</span></td></tr><tr><td>venir → <span class="hl">venu</span></td><td>tenir → <span class="hl">tenu</span></td><td>courir → <span class="hl">couru</span></td></tr><tr><td>pouvoir → <span class="hl">pu</span></td><td>vouloir → <span class="hl">voulu</span></td><td>savoir → <span class="hl">su</span></td></tr><tr><td>croire → <span class="hl">cru</span></td><td>recevoir → <span class="hl">reçu</span></td><td>vendre → <span class="hl">vendu</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">j'ai voyé, j'ai vut</li><li class="ok-ex">j'ai vu</li><li class="ko-ex">il a buvé</li><li class="ok-ex">il a bu</li></ul>`],
+    ],
+    trick: 'Le u est tout seul au bout : <b>vu, lu, bu</b>. Seul <b>reçu</b> a une cédille, pour garder le son [s] 🦢.',
+    q: [
+      C('J\'ai ___ un film génial.', ['vu', 'vus', 'vut', 'voyé'], 'Voir → vu.'),
+      C('Tu as ___ tout le jus ?', ['bu', 'bus', 'but', 'buvé'], 'Boire → bu.'),
+      C('Il a ___ trois BD hier.', ['lu', 'lut', 'lus', 'lisé'], 'Lire → lu.'),
+      C('Nous avons ___ jusqu\'à l\'école.', ['couru', 'courus', 'courut', 'couri'], 'Courir → couru.'),
+      C('Elle a ___ une lettre de son amie.', ['reçu', 'recu', 'reçut', 'recevé'], 'Recevoir → reçu, avec cédille.'),
+      C('Vous avez ___ la réponse ?', ['su', 'sus', 'sut', 'savé'], 'Savoir → su.'),
+      C('Je n\'ai pas ___ venir.', ['pu', 'pus', 'put', 'pouvé'], 'Pouvoir → pu.'),
+      C('Ils ont ___ leur vieux vélo.', ['vendu', 'vendus', 'vendi', 'vendé'], 'Vendre → vendu.'),
+      C('Le chat a ___ sortir.', ['voulu', 'voulut', 'voulus', 'vouli'], 'Vouloir → voulu.'),
+      E('J\'ai [lut|lu] ton message et j\'ai [crus|cru] à ta blague.', 'lu, cru : u tout seul.'),
+      M('Relie l\'infinitif au participe', [['voir', 'vu'], ['boire', 'bu'], ['savoir', 'su'], ['croire', 'cru'], ['tenir', 'tenu'], ['plaire', 'plu']], 'Des participes courts en -u.'),
+      S('Bon participe ou piège ?', ['Correct', 'Piège'], [['j\'ai vu', 0], ['j\'ai voyé', 1], ['il a couru', 0], ['il a couri', 1], ['tu as bu', 0], ['tu as buvé', 1], ['elle a reçu', 0]], 'Ces verbes du 3e groupe ont un participe en -u.'),
+    ],
+  });
+
+  /* 7 ------------------------------------------------------------------ */
+  L({
+    id: 'pcv-participe-is-it', order: 560, emoji: '🗿', color: '#7c2d12',
+    title: 'Participe en -is ou -it', sub: 'pris, mis, dit, fait…',
+    intro: 'Attention, zone de lave ! Certains participes finissent par une <b>lettre muette</b> qu\'on n\'entend pas : <b>pris</b>, <b>mis</b>, <b>dit</b>, <b>fait</b>, <b>écrit</b>…',
+    cards: [
+      ['📋', 'Les participes à lettre muette', `<div class="table-wrap"><table><tr><th>en -s</th><th>en -t</th></tr><tr><td>prendre → <span class="hl">pris</span></td><td>dire → <span class="hl">dit</span></td></tr><tr><td>mettre → <span class="hl">mis</span></td><td>faire → <span class="hl">fait</span></td></tr><tr><td>apprendre → <span class="hl">appris</span></td><td>écrire → <span class="hl">écrit</span></td></tr><tr><td>asseoir → <span class="hl">assis</span></td><td>conduire → <span class="hl">conduit</span></td></tr></table></div>`],
+      ['🔦', 'La lampe magique : le féminin', `<ul><li>une chose pri<b>s</b>e → pri<span class="hl">s</span></li><li>une chose fai<b>t</b>e → fai<span class="hl">t</span></li><li>une lettre écri<b>t</b>e → écri<span class="hl">t</span></li></ul>`],
+    ],
+    trick: 'Je mets le participe au <b>féminin</b> et j\'écoute : pri<b>s</b>e → pris, di<b>t</b>e → dit. Le féminin fait parler la lettre muette 🤫.',
+    q: [
+      C('J\'ai ___ mon parapluie.', ['pris', 'prit', 'pri', 'prendu'], 'Une chose prise → pris.'),
+      C('Tu as ___ la table ?', ['mis', 'mit', 'mi', 'mettu'], 'Une table mise → mis.'),
+      C('Il a ___ la vérité.', ['dit', 'dis', 'di', 'disé'], 'Une chose dite → dit.'),
+      C('Nous avons ___ un gâteau.', ['fait', 'fais', 'fai', 'faisé'], 'Une chose faite → fait.'),
+      C('Vous avez ___ un poème.', ['écrit', 'écris', 'écri', 'écrivé'], 'Une lettre écrite → écrit.'),
+      C('Elle a ___ sa leçon par cœur.', ['appris', 'apprit', 'appri', 'apprendu'], 'Une leçon apprise → appris.'),
+      C('Le chauffeur a ___ le car.', ['conduit', 'conduis', 'condui', 'conduisé'], 'Une voiture conduite → conduit.'),
+      C('Ils ont ___ de venir à la fête.', ['promis', 'promit', 'promi', 'promettu'], 'Une chose promise → promis.'),
+      E('Il a [prit|pris] sa veste et il a [mit|mis] son bonnet.', 'prise → pris ; mise → mis.'),
+      E('Qu\'est-ce que tu as [dis|dit] ? Tu as [fais|fait] une bêtise ?', 'dite → dit ; faite → fait.'),
+      M('Relie l\'infinitif au participe', [['prendre', 'pris'], ['mettre', 'mis'], ['dire', 'dit'], ['faire', 'fait'], ['écrire', 'écrit'], ['conduire', 'conduit']], 'Pense au féminin pour la lettre muette.'),
+      S('Lettre muette : s ou t ?', ['-s', '-t'], [['j\'ai pri___', 0], ['j\'ai di___', 1], ['j\'ai mi___', 0], ['j\'ai fai___', 1], ['j\'ai appri___', 0], ['j\'ai écri___', 1]], 'prise, mise, apprise → s ; dite, faite, écrite → t.', ['s', 't']),
+    ],
+  });
+
+  /* 8 ------------------------------------------------------------------ */
+  L({
+    id: 'pcv-participes-rebelles', order: 570, emoji: '🐉', color: '#991b1b',
+    title: 'Les participes rebelles', sub: 'ouvert, peint, né, eu, été…',
+    intro: 'Près du cratère vivent les participes <b>rebelles</b> : ils ne ressemblent pas du tout à leur infinitif. Il faut les connaître par cœur !',
+    cards: [
+      ['📋', 'La liste des rebelles', `<div class="table-wrap"><table><tr><td>ouvrir → <span class="hl">ouvert</span></td><td>offrir → <span class="hl">offert</span></td></tr><tr><td>découvrir → <span class="hl">découvert</span></td><td>souffrir → <span class="hl">souffert</span></td></tr><tr><td>peindre → <span class="hl">peint</span></td><td>éteindre → <span class="hl">éteint</span></td></tr><tr><td>naître → <span class="hl">né</span></td><td>mourir → <span class="hl">mort</span></td></tr><tr><td>avoir → <span class="hl">eu</span></td><td>être → <span class="hl">été</span></td></tr></table></div>`],
+      ['🪤', 'Les faux amis', `<ul><li class="ko-ex">j'ai ouvri</li><li class="ok-ex">j'ai ouvert</li><li class="ko-ex">il a peindu</li><li class="ok-ex">il a peint</li></ul>`],
+    ],
+    trick: 'Encore la lampe du <b>féminin</b> : une porte ouver<b>t</b>e → ouver<b>t</b>, une chaise pein<b>t</b>e → pein<b>t</b>. Ça marche même chez les rebelles 🐉.',
+    q: [
+      C('J\'ai ___ la fenêtre.', ['ouvert', 'ouvri', 'ouvris', 'ouvrit'], 'Une fenêtre ouverte → ouvert.'),
+      C('Mamie m\'a ___ un livre.', ['offert', 'offri', 'offrit', 'offris'], 'Un cadeau offert → offert.'),
+      C('Nous avons ___ un trésor !', ['découvert', 'découvri', 'découvris', 'découvrit'], 'Découvrir → découvert.'),
+      C('Il a ___ sa chambre en bleu.', ['peint', 'peins', 'peindu', 'peindé'], 'Une chambre peinte → peint.'),
+      C('Tu as ___ la lumière ?', ['éteint', 'éteins', 'éteindu', 'éteindé'], 'Une lumière éteinte → éteint.'),
+      C('Ma petite sœur est ___ en avril.', ['née', 'naît', 'naquie', 'naîtée'], 'Naître → né ; elle → née.'),
+      C('J\'ai ___ de la chance.', ['eu', 'eut', 'us', 'avé'], 'Avoir → eu : j\'ai eu.'),
+      C('Il a ___ très courageux.', ['été', 'étais', 'était', 'êté'], 'Être → été : il a été.'),
+      E('Le dragon a [ouvri|ouvert] la grotte et il a [éteindu|éteint] le feu.', 'ouvert ; éteint.'),
+      E('Hier, j\'ai [eut|eu] peur, mais j\'ai [étais|été] courageux.', 'avoir → eu ; être → été.'),
+      M('Relie l\'infinitif au participe', [['ouvrir', 'ouvert'], ['peindre', 'peint'], ['naître', 'né'], ['avoir', 'eu'], ['être', 'été'], ['souffrir', 'souffert']], 'Les rebelles s\'apprennent par cœur.'),
+      P('« Elle a été malade » : de quel verbe vient le participe « été » ?', ['être', 'avoir', 'l\'été (la saison)'], 'Été = participe passé de être.'),
+    ],
+  });
+
+  /* 9 ------------------------------------------------------------------ */
+  L({
+    id: 'pcv-etre-ou-avoir', order: 580, emoji: '⚖️', color: '#ea580c',
+    title: 'Être ou avoir ?', sub: 'choisir le bon auxiliaire',
+    intro: 'La plupart des verbes prennent <b>avoir</b>. Mais une petite bande de verbes de <b>mouvement</b> ou de <b>changement</b> préfère <b>être</b>.',
+    cards: [
+      ['🚶', 'La bande d\'être', `<p>aller, venir, partir, arriver, entrer, sortir, monter, descendre, tomber, rester, retourner, devenir, naître, mourir</p><ul><li class="ok-ex">Je <span class="hl">suis</span> tombé.</li><li class="ko-ex">J'ai tombé.</li></ul>`],
+      ['📦', 'Tous les autres : avoir', `<ul><li class="ok-ex">J'<span class="hl">ai</span> mangé, j'<span class="hl">ai</span> couru, j'<span class="hl">ai</span> dormi.</li><li>Même <b>être</b> et <b>avoir</b> : j'ai été, j'ai eu.</li></ul>`],
+    ],
+    trick: 'Imagine la <b>maison d\'Être</b> 🏠 : on y <b>entre</b>, on y <b>monte</b>, on y <b>reste</b>, on en <b>sort</b>, on en <b>descend</b>, on <b>tombe</b> dans l\'escalier… Tous ces verbes vivent avec être !',
+    q: [
+      C('Hier, je ___ tombé dans la boue.', ['suis', 'ai', 'es', 'est'], 'Tomber → être : je suis tombé.'),
+      C('Nous ___ couru très vite.', ['avons', 'sommes', 'êtes', 'ont'], 'Courir → avoir (même si on bouge !).'),
+      C('Elle ___ restée à la maison.', ['est', 'a', 'et', 'ai'], 'Rester → être.'),
+      C('Ils ___ mangé des crêpes.', ['ont', 'sont', 'on', 'son'], 'Manger → avoir.'),
+      C('Le facteur ___ venu ce matin.', ['est', 'a', 'et', 'as'], 'Venir → être.'),
+      C('Tu ___ dormi chez Lucas ?', ['as', 'es', 'est', 'a'], 'Dormir → avoir.'),
+      C('Mes amis ___ arrivés à midi.', ['sont', 'ont', 'son', 'on'], 'Arriver → être.'),
+      C('J\'___ été content de te voir.', ['ai', 'suis', 'es', 'est'], 'Être lui-même se conjugue avec avoir : j\'ai été.'),
+      S('Quel auxiliaire ?', ['être', 'avoir'], [['aller', 0], ['jouer', 1], ['partir', 0], ['sauter', 1], ['devenir', 0], ['nager', 1], ['entrer', 0], ['marcher', 1]], 'Être : aller, partir, devenir, entrer… Les autres : avoir.'),
+      E('Je [ai|suis] allé au cinéma et j\'[suis|ai] adoré le film.', 'Aller → être ; adorer → avoir.'),
+      E('Le chat [a|est] monté sur l\'armoire puis il [a|est] tombé.', 'Monter → être (il est monté) ; tomber → être.'),
+      P('Quel verbe se conjugue avec être ?', ['descendre', 'courir', 'sauter', 'nager'], 'Descendre fait partie de la maison d\'Être.'),
+    ],
+  });
+
+  /* 10 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-accord-etre', order: 590, emoji: '👯', color: '#be185d',
+    title: 'Accord avec être', sub: 'venu, venue, venus, venues',
+    intro: 'Rappel de la leçon : <b>avec être, le participe passé s\'accorde avec le sujet</b>. Il prend un <b>-e</b> au féminin, un <b>-s</b> au pluriel.',
+    cards: [
+      ['🎯', 'La règle', `<div class="big-rule">être → le participe s'accorde avec le <b>sujet</b></div><div class="table-wrap"><table><tr><td>il est parti</td><td>elle est parti<span class="hl">e</span></td></tr><tr><td>ils sont parti<span class="hl">s</span></td><td>elles sont parti<span class="hl">es</span></td></tr></table></div>`],
+      ['🧑‍🤝‍🧑', 'Filles et garçons mélangés', `<p>Un groupe mélangé, c'est du <b>masculin pluriel</b> :</p><ul><li class="ok-ex">Léo et Inès sont venu<span class="hl">s</span>.</li></ul>`],
+    ],
+    trick: 'Avec être, le participe se comporte comme un <b>adjectif</b> : une fille contente → une fille venu<b>e</b> 👧, des garçons contents → des garçons venu<b>s</b> 👦👦.',
+    q: [
+      C('Ma mère est ___ en voiture.', ['venue', 'venu', 'venus', 'venues'], 'Ma mère = féminin singulier → venue.'),
+      C('Les garçons sont ___ au stade.', ['allés', 'allé', 'allées', 'allée'], 'Masculin pluriel → allés.'),
+      C('Les filles sont ___ tard.', ['rentrées', 'rentrée', 'rentrés', 'rentré'], 'Féminin pluriel → rentrées.'),
+      C('Le chaton est ___ du panier.', ['sorti', 'sortie', 'sortis', 'sorties'], 'Masculin singulier → sorti.'),
+      C('Léa et Hugo sont ___ en vacances.', ['partis', 'parties', 'parti', 'partie'], 'Groupe mélangé → masculin pluriel.'),
+      C('Elles sont ___ dans le train.', ['montées', 'montés', 'montée', 'monté'], 'Elles → féminin pluriel.'),
+      C('La neige est ___ toute la nuit.', ['tombée', 'tombé', 'tombés', 'tombées'], 'La neige → féminin singulier.'),
+      C('Nos voisins sont ___ dîner.', ['restés', 'restées', 'resté', 'restée'], 'Nos voisins → masculin pluriel.'),
+      E('Ma sœur est [arrivé|arrivée] et mes cousins sont [venu|venus].', 'sœur → arrivée ; cousins → venus.'),
+      E('Les feuilles sont [tombés|tombées] et l\'hiver est [arrivée|arrivé].', 'feuilles (f. pl.) → tombées ; hiver (m. s.) → arrivé.'),
+      S('Quelle terminaison ?', ['-e', '-s', '-es'], [['Elle est entré___.', 0], ['Ils sont entré___.', 1], ['Elles sont entré___.', 2], ['Ma tante est passé___.', 0], ['Mes oncles sont passé___.', 1], ['Mes tantes sont passé___.', 2]], 'Féminin → e, pluriel → s, les deux → es.', ['e', 's', 'es']),
+      P('« Elles sont parties » : pourquoi « -es » ?', ['parce que le sujet est féminin pluriel', 'parce que le verbe est au pluriel', 'parce que partir finit par -ir'], 'Avec être, accord avec le sujet : féminin + pluriel.'),
+    ],
+  });
+
+  /* 11 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-avoir-sans-accord', order: 600, emoji: '🚫', color: '#a21caf',
+    title: 'Avec avoir : pas d\'accord !', sub: 'elles ont mangé, sans s',
+    intro: 'Le piège préféré des profs ! Avec <b>avoir</b>, le participe passé <b>ne s\'accorde pas avec le sujet</b>. Même si le sujet est féminin ou pluriel.',
+    cards: [
+      ['🎯', 'La règle', `<div class="big-rule">avoir → <b>pas d'accord</b> avec le sujet</div><ul><li class="ok-ex">Elles ont mang<span class="hl">é</span>.</li><li class="ko-ex">Elles ont mangées.</li><li class="ok-ex">Ma sœur a fin<span class="hl">i</span>.</li></ul>`],
+      ['⚖️', 'Comparer', `<ul><li>Elles <b>sont</b> parti<span class="hl">es</span>. <small>(être → accord)</small></li><li>Elles <b>ont</b> chant<span class="hl">é</span>. <small>(avoir → pas d'accord)</small></li></ul>`],
+    ],
+    trick: 'Avoir est <b>paresseux</b> 😴 : il ne se retourne pas pour regarder le sujet. Être est <b>curieux</b> 👀 : il regarde toujours qui est le sujet.',
+    q: [
+      C('Les filles ont ___ une chanson.', ['chanté', 'chantées', 'chantés', 'chantée'], 'Avoir → pas d\'accord : chanté.'),
+      C('Ma grand-mère a ___ une soupe.', ['préparé', 'préparée', 'préparés', 'préparer'], 'Avoir → pas d\'accord.'),
+      C('Nos parents ont ___ la maison.', ['rangé', 'rangés', 'rangées', 'ranger'], 'Avoir → pas d\'accord.'),
+      C('Elles ont ___ leurs devoirs.', ['fini', 'finies', 'finis', 'finit'], 'Avoir → fini, sans accord.'),
+      C('Les joueurs ont ___ le match.', ['perdu', 'perdus', 'perdues', 'perdue'], 'Avoir → perdu.'),
+      C('Les élèves sont ___ dans la cour.', ['sortis', 'sorti', 'sorties', 'sortie'], 'Attention, ici c\'est être → accord : sortis.'),
+      C('Inès a ___ son vélo.', ['réparé', 'réparée', 'réparés', 'réparer'], 'Avoir → pas d\'accord, même si Inès est une fille.'),
+      C('Inès est ___ à vélo.', ['venue', 'venu', 'venues', 'venus'], 'Être → accord : venue.'),
+      E('Mes copines ont [jouées|joué] au basket et elles ont [gagnées|gagné].', 'Avec avoir, pas d\'accord avec le sujet.'),
+      E('Les chats sont [rentré|rentrés] et ils ont [mangés|mangé].', 'Être → rentrés ; avoir → mangé.'),
+      S('Accord ou pas ?', ['Accord', 'Pas d\'accord'], [['Elles sont arrivées.', 0], ['Elles ont crié.', 1], ['Ils sont tombés.', 0], ['Ils ont ri.', 1], ['Lou est partie.', 0], ['Lou a dormi.', 1]], 'Être → accord ; avoir → pas d\'accord.'),
+      P('Avec l\'auxiliaire avoir, le participe passé…', ['ne s\'accorde pas avec le sujet', 's\'accorde toujours avec le sujet', 'prend toujours un s'], 'Avoir → pas d\'accord avec le sujet.'),
+    ],
+  });
+
+  /* 12 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-accord-defi', order: 610, emoji: '🎯', color: '#7e22ce',
+    title: 'Défi des accords', sub: 'être ou avoir, accord ou pas',
+    intro: 'On mélange tout ! À chaque fois, regarde d\'abord l\'<b>auxiliaire</b>, puis le <b>sujet</b>.',
+    cards: [
+      ['🧭', 'La méthode en 2 étapes', `<ol><li>Je repère l'auxiliaire : <b>être</b> ou <b>avoir</b> ?</li><li>Si c'est <b>être</b>, je cherche le sujet et j'accorde. Si c'est <b>avoir</b>, je ne touche à rien.</li></ol>`],
+      ['📝', 'Exemples', `<ul><li class="ok-ex">Les fusées sont parti<span class="hl">es</span>.</li><li class="ok-ex">Les fusées ont décoll<span class="hl">é</span>.</li></ul>`],
+    ],
+    trick: 'Deux questions, dans l\'ordre : « <b>Quel auxiliaire ?</b> » puis « <b>Qui est le sujet ?</b> ». Comme un pilote qui vérifie avant de décoller 🚀.',
+    q: [
+      C('Les astronautes sont ___ sur la Lune.', ['allés', 'allé', 'allées', 'aller'], 'Être + masculin pluriel.'),
+      C('Les astronautes ont ___ sur la Lune.', ['marché', 'marchés', 'marchées', 'marcher'], 'Avoir → pas d\'accord.'),
+      C('La fusée est ___ à l\'heure.', ['partie', 'parti', 'partis', 'parties'], 'Être + féminin singulier.'),
+      C('Mes sœurs ont ___ la vaisselle.', ['fait', 'faites', 'faits', 'faite'], 'Avoir → fait.'),
+      C('Mes sœurs sont ___ du cinéma.', ['revenues', 'revenus', 'revenu', 'revenue'], 'Être + féminin pluriel.'),
+      C('Le loup est ___ dans la bergerie.', ['entré', 'entrée', 'entrés', 'entrer'], 'Être + masculin singulier.'),
+      C('Julie et Sarah sont ___ ensemble.', ['venues', 'venus', 'venue', 'venu'], 'Deux filles → féminin pluriel.'),
+      C('Julie et Tom sont ___ ensemble.', ['venus', 'venues', 'venue', 'venu'], 'Groupe mélangé → masculin pluriel.'),
+      E('Les vagues sont [monté|montées] et elles ont [mouillées|mouillé] nos serviettes.', 'Être → montées ; avoir → mouillé.'),
+      E('Ma tante est [venu|venue] et elle a [apportée|apporté] des crêpes.', 'Être → venue ; avoir → apporté.'),
+      S('Quelle terminaison ?', ['-é', '-ée', '-ées'], [['Elles ont regard___.', 0], ['Elle est tomb___.', 1], ['Elles sont tomb___.', 2], ['Elle a regard___.', 0], ['La porte est ferm___.', 1], ['Les portes sont ferm___.', 2]], 'Avoir → é ; être + féminin → ée ou ées.', ['é', 'ée', 'ées']),
+      M('Relie chaque début à sa fin', [['Les filles sont', 'arrivées.'], ['Les filles ont', 'gagné.'], ['Le garçon est', 'arrivé.'], ['Les garçons sont', 'arrivés.']], 'Être → accord ; avoir → pas d\'accord.'),
+    ],
+  });
+
+  /* 13 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-valeurs', order: 620, emoji: '💬', color: '#0369a1',
+    title: 'Quand utiliser le passé composé ?', sub: 'oral, dialogues, journaux',
+    intro: 'Le passé composé, c\'est le passé de <b>tous les jours</b> ! On l\'utilise quand on <b>parle</b>, dans les <b>dialogues</b> et dans les textes <b>non littéraires</b> (journaux, résumés, messages…).',
+    cards: [
+      ['🗣️', 'À l\'oral et dans les dialogues', `<ul><li>« Tu <span class="hl">as vu</span> mon chat ? »</li><li>« Oui, il <span class="hl">est parti</span> par là ! »</li></ul>`],
+      ['📰', 'Dans les textes non littéraires', `<p>Article de journal, résumé, journal intime, message, carte postale :</p><ul><li>Hier, l'équipe de France <span class="hl">a gagné</span> le match.</li></ul>`],
+      ['📖', 'Et dans les contes ?', `<p>Dans les <b>récits littéraires</b> (contes, romans), le temps principal est le <b>passé simple</b> : « Le loup <b>arriva</b>. »</p>`],
+    ],
+    trick: 'Si on pourrait l\'<b>entendre dans la cour de récré</b> ou le lire dans un <b>texto</b> 📱, c\'est le passé composé. Si ça sent le vieux grimoire 📜, c\'est le passé simple.',
+    q: [
+      P('Où emploie-t-on surtout le passé composé ?', ['à l\'oral et dans les dialogues', 'seulement dans les contes', 'seulement en poésie'], 'Le passé composé est le passé de l\'oral.'),
+      P('Dans quel texte trouve-t-on plutôt le passé composé ?', ['un article de journal', 'un conte de fées', 'une légende ancienne'], 'Journaux, résumés : textes non littéraires.'),
+      P('Le principal temps des récits (contes, romans) est…', ['le passé simple', 'le passé composé', 'le futur'], 'Dans les récits littéraires : passé simple.'),
+      C('Tom dit à son ami : « Hier, j\'___ un dragon en Lego ! »', ['ai construit', 'construisis', 'construisais', 'construit'], 'À l\'oral → passé composé.'),
+      C('Dans son journal intime, Inès écrit : « Aujourd\'hui, j\'___ un 20 en dictée. »', ['ai eu', 'eus', 'avais eu', 'eu'], 'Journal intime → passé composé.'),
+      C('« Il était une fois un roi. Un jour, il ___ sa fille. »', ['appela', 'a appelé', 'appelle', 'appelait'], 'Piège ! Un conte → passé simple.'),
+      C('SMS de maman : « J\'___ du pain, je rentre ! »', ['ai acheté', 'achetai', 'achetais', 'acheta'], 'Un message → passé composé.'),
+      C('— Qui ___ la porte ? demanda le roi.', ['a ouvert', 'ouvrit', 'ouvrait', 'ouvre'], 'Dans un dialogue, même au milieu d\'un conte → passé composé.'),
+      S('Passé composé ou passé simple ?', ['Passé composé', 'Passé simple'], [['un texto à un copain', 0], ['un conte de fées', 1], ['un article de journal', 0], ['un roman d\'aventure', 1], ['une conversation', 0], ['une légende', 1]], 'Oral, dialogues, journaux → passé composé ; récits littéraires → passé simple.'),
+      M('Relie chaque phrase à son type de texte', [['« T\'as vu ? J\'ai gagné ! »', 'un dialogue'], ['Hier, le maire a inauguré la piscine.', 'un article de journal'], ['Le chevalier saisit son épée.', 'un conte']], 'Passé composé : dialogue, journal. Passé simple : conte.'),
+      P('Vrai ou faux : « Le passé composé est le principal temps des récits. »', ['Faux', 'Vrai'], 'Faux : c\'est le passé simple. Le passé composé sert à l\'oral et dans les dialogues.', 'Faux'),
+      P('Vrai ou faux : « Le passé composé s\'utilise dans les dialogues écrits. »', ['Vrai', 'Faux'], 'Vrai : c\'est même son terrain préféré !', 'Vrai'),
+    ],
+  });
+
+  /* 14 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-anteriorite', order: 630, emoji: '⏮️', color: '#0e7490',
+    title: 'Avant le présent', sub: 'l\'antériorité',
+    intro: 'Le passé composé permet aussi de dire qu\'une action s\'est passée <b>avant</b> une autre action exprimée au <b>présent</b>. C\'est l\'<b>antériorité</b>.',
+    cards: [
+      ['🔢', 'Action 1, action 2', `<div class="big-rule">Je <b>sais</b> (action 2, présent) que tu <span class="hl">as gagné</span> (action 1, passé composé) la course.</div><p>D'abord tu as gagné, <b>ensuite</b> je le sais.</p>`],
+      ['📝', 'D\'autres exemples', `<ul><li>Je n'ai plus faim : j'<span class="hl">ai</span> trop <span class="hl">mangé</span>.</li><li>Il est fatigué parce qu'il <span class="hl">a couru</span>.</li></ul>`],
+    ],
+    trick: 'Pose-toi la question : <b>qu\'est-ce qui s\'est passé en premier ?</b> 🥇 L\'action d\'avant est au passé composé, celle de maintenant au présent.',
+    q: [
+      P('« Je sais que tu as gagné la course. » Quelle action a eu lieu en premier ?', ['tu as gagné', 'je sais', 'les deux en même temps'], 'D\'abord gagner (passé composé), puis savoir (présent).'),
+      P('« Il est trempé car il a marché sous la pluie. » Quelle action vient en premier ?', ['il a marché', 'il est trempé', 'les deux en même temps'], 'Il a marché sous la pluie, puis il est trempé.'),
+      C('Je n\'ai plus faim : j\'___ deux parts de pizza.', ['ai mangé', 'mange', 'mangerai', 'mangeai'], 'Manger s\'est passé avant « je n\'ai plus faim ».'),
+      C('Mochi ronronne parce qu\'il ___ son repas.', ['a eu', 'aura', 'avait', 'eut'], 'Recevoir son repas vient avant de ronronner.'),
+      C('Maintenant je ___ cette leçon, car je l\'ai bien apprise.', ['connais', 'ai connu', 'connus', 'connaîtrai'], 'L\'action de maintenant → présent.'),
+      C('Tu es content ? Oui, j\'___ mon contrôle !', ['ai réussi', 'réussis', 'réussirai', 'réussissais'], 'Réussir vient avant être content → passé composé.'),
+      C('Le sol est mouillé : il ___ cette nuit.', ['a plu', 'pleut', 'pleuvra', 'plut'], 'La pluie est tombée avant.'),
+      C('Elle sourit car elle ___ une bonne nouvelle.', ['a reçu', 'reçoit', 'recevra', 'reçut'], 'Recevoir la nouvelle d\'abord, sourire ensuite.'),
+      S('Action 1 (avant) ou action 2 (maintenant) ?', ['Action 1 : avant', 'Action 2 : maintenant'], [['j\'ai perdu mes clés', 0], ['je les cherche', 1], ['il est tombé', 0], ['il a mal au genou', 1], ['nous avons fini', 0], ['nous jouons', 1]], 'Action d\'avant → passé composé ; action de maintenant → présent.'),
+      P('Ce qu\'on appelle l\'« antériorité », c\'est…', ['une action qui a lieu avant une autre', 'une action qui a lieu après une autre', 'une action qui dure longtemps'], 'Antérieur = qui vient avant.'),
+      M('Relie la cause (avant) à la conséquence (maintenant)', [['J\'ai couru,', 'je suis essoufflé.'], ['J\'ai bien dormi,', 'je suis en forme.'], ['J\'ai oublié mon goûter,', 'j\'ai faim.']], 'L\'action d\'avant est au passé composé.'),
+      E('Je suis content car hier j\'[gagne|ai gagné] le tournoi.', '« Hier » : l\'action est passée → j\'ai gagné.'),
+    ],
+  });
+
+  /* 15 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-negation', order: 640, emoji: '🙅', color: '#4338ca',
+    title: 'La négation', sub: 'je n\'ai pas vu',
+    intro: 'Où placer <b>ne… pas</b> au passé composé ? Facile : la négation entoure l\'<b>auxiliaire</b>, pas le participe !',
+    cards: [
+      ['🥪', 'Le sandwich', `<div class="big-rule">ne + <span class="hl">auxiliaire</span> + pas + participe</div><ul><li class="ok-ex">Je <b>n'</b><span class="hl">ai</span> <b>pas</b> vu.</li><li class="ko-ex">Je n'ai vu pas.</li><li class="ok-ex">Il <b>n'</b><span class="hl">est</span> <b>jamais</b> venu.</li></ul>`],
+      ['👂', 'N\'oublie pas le « n\' »', `<p>À l'oral on l'avale, mais à l'écrit il est obligatoire :</p><ul><li class="ko-ex">On a rien vu.</li><li class="ok-ex">On <b>n'</b>a rien vu.</li></ul>`],
+    ],
+    trick: 'La négation fait un <b>sandwich</b> 🥪 avec l\'auxiliaire au milieu. Le participe, lui, attend dehors.',
+    q: [
+      P('Quelle phrase est correcte ?', ['Je n\'ai pas vu ce film.', 'Je n\'ai vu pas ce film.', 'Je ai pas vu ce film.', 'Je ne pas ai vu ce film.'], 'ne + auxiliaire + pas + participe.'),
+      P('Quelle phrase est correcte ?', ['Il n\'est pas venu.', 'Il n\'est venu pas.', 'Il est pas venu.', 'Il ne pas est venu.'], 'Le sandwich entoure « est ».'),
+      P('Quelle phrase est correcte ?', ['Nous n\'avons jamais menti.', 'Nous avons jamais menti.', 'Nous n\'avons menti jamais.', 'Nous ne jamais avons menti.'], 'ne + avons + jamais + menti.'),
+      C('On ___ rien entendu.', ['n\'a', 'a', 'n\'as', 'ont'], 'Remplace « on » par « il » : il n\'a rien entendu.'),
+      C('Elles ne ___ pas encore arrivées.', ['sont', 'ont', 'son', 'est'], 'Arriver → être : elles ne sont pas arrivées.'),
+      C('Tu n\'___ pas fini ton assiette !', ['as', 'a', 'es', 'est'], 'Tu as → tu n\'as pas.'),
+      C('Je n\'ai ___ compris.', ['rien', 'pas rien', 'ne rien', 'jamais rien pas'], 'ne… rien : je n\'ai rien compris.'),
+      E('Je [ai|n\'ai] pas oublié et je ne [suis tombé pas|suis pas tombé].', 'n\'ai pas ; ne suis pas tombé.'),
+      E('On [a|n\'a] jamais vu ça : le chat [a|n\'a] rien cassé !', 'Il faut le « n\' » à l\'écrit.'),
+      S('Correct ou pas ?', ['Correct', 'Faux'], [['Je n\'ai pas lu.', 0], ['Je n\'ai lu pas.', 1], ['Il n\'est pas sorti.', 0], ['Il est sorti pas.', 1], ['On n\'a rien dit.', 0], ['On a dit rien.', 1]], 'ne + auxiliaire + pas/rien/jamais + participe.'),
+      M('Relie chaque phrase à sa négation', [['J\'ai dormi.', 'Je n\'ai pas dormi.'], ['Il est parti.', 'Il n\'est pas parti.'], ['Nous avons ri.', 'Nous n\'avons pas ri.']], 'La négation entoure l\'auxiliaire.'),
+      P('Dans « Je n\'ai pas vu », la négation entoure…', ['l\'auxiliaire « ai »', 'le participe « vu »', 'le sujet « je »'], 'ne + ai + pas.'),
+    ],
+  });
+
+  /* 16 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-homophones', order: 650, emoji: '👂', color: '#1d4ed8',
+    title: 'Les sosies du passé composé', sub: 'a / à, est / et, m\'a / ma',
+    intro: 'L\'auxiliaire a plein de <b>sosies</b> qui se prononcent pareil : <b>a / à</b>, <b>est / et</b>, <b>ont / on</b>, <b>m\'a / ma</b>, <b>t\'a / ta</b>… Pour les démasquer, on remplace par l\'imparfait !',
+    cards: [
+      ['🕵️', 'Le test de l\'imparfait', `<ul><li>Il <span class="hl">a</span> joué → il <b>avait</b> joué ✔️</li><li>Il <span class="hl">est</span> parti → il <b>était</b> parti ✔️</li><li>Ils <span class="hl">ont</span> ri → ils <b>avaient</b> ri ✔️</li></ul>`],
+      ['📞', 'm\'a ou ma ?', `<ul><li>Il <span class="hl">m'a</span> téléphoné → il m'<b>avait</b> téléphoné ✔️</li><li><span class="hl">ma</span> maison → ma <b>belle</b> maison (déterminant)</li></ul>`],
+    ],
+    trick: 'Si tu peux dire <b>avait / était / avaient</b> à la place, c\'est l\'auxiliaire du passé composé 🕵️.',
+    q: [
+      C('Il ___ téléphoné et il est venu à la maison.', ['m\'a', 'ma', 'm\'as', 'mas'], 'Il m\'avait téléphoné → m\'a.'),
+      C('Mamie ___ envoyé une carte.', ['t\'a', 'ta', 't\'as', 'tas'], 'Mamie t\'avait envoyé → t\'a.'),
+      C('Léo ___ parti à la plage.', ['est', 'et', 'ai', 'es'], 'Léo était parti → est.'),
+      C('Le chat ___ sauté sur le lit.', ['a', 'à', 'as', 'ah'], 'Le chat avait sauté → a.'),
+      C('Mes amis ___ gagné la partie.', ['ont', 'on', 'onts', 'sont'], 'Ils avaient gagné → ont.'),
+      C('Elle ___ réveillée à sept heures.', ['s\'est', 'c\'est', 'ces', 'ses'], 'Elle s\'était réveillée → s\'est.'),
+      C('Tu ___ appelé ta grand-mère ?', ['as', 'a', 'à', 'es'], 'Tu avais appelé → as.'),
+      E('Mon frère [ma|m\'a] prêté sa console et il [à|a] souri.', 'm\'a = m\'avait ; a = avait.'),
+      E('Les oiseaux [on|ont] chanté [est|et] le soleil [et|est] apparu.', 'ont = avaient ; et = et puis ; est = était.'),
+      S('Auxiliaire ou sosie ?', ['a (avait)', 'à (préposition)'], [['Il ___ couru.', 0], ['Il va ___ Paris.', 1], ['Elle ___ chanté.', 0], ['un gâteau ___ la crème', 1], ['On ___ ri.', 0]], 'Si on peut dire « avait », c\'est a sans accent.', ['a', 'à']),
+      S('m\'a ou ma ?', ['m\'a', 'ma'], [['Il ___ invité.', 0], ['___ trousse est rouge.', 1], ['Elle ___ souri.', 0], ['J\'aime ___ chambre.', 1], ['Le chat ___ griffé.', 0]], 'm\'a = m\'avait ; ma = déterminant (ma belle…).'),
+      P('Comment vérifier que « a » est l\'auxiliaire avoir ?', ['je le remplace par « avait »', 'je le remplace par « était »', 'je le mets au pluriel'], 'Il a mangé → il avait mangé.'),
+    ],
+  });
+
+  /* 17 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-pronominaux', order: 660, emoji: '🪞', color: '#0f766e',
+    title: 'Je me suis levé', sub: 'les verbes en « se »',
+    intro: 'Les verbes avec <b>se</b> (se lever, se laver, s\'amuser…) prennent toujours l\'auxiliaire <b>être</b> au passé composé. Et donc… on accorde avec le sujet !',
+    cards: [
+      ['🪞', 'Toujours être', `<div class="table-wrap"><table><tr><td>je <b>me suis</b> levé(e)</td><td>nous <b>nous sommes</b> levé(e)s</td></tr><tr><td>tu <b>t'es</b> levé(e)</td><td>vous <b>vous êtes</b> levé(e)s</td></tr><tr><td>il <b>s'est</b> levé<br>elle <b>s'est</b> levé<span class="hl">e</span></td><td>ils <b>se sont</b> levé<span class="hl">s</span><br>elles <b>se sont</b> levé<span class="hl">es</span></td></tr></table></div>`],
+      ['🪤', 'Les sosies', `<ul><li class="ko-ex">elle c'est levée</li><li class="ok-ex">elle s'est levée <small>(elle s'était levée)</small></li><li class="ko-ex">ils ce sont amusés</li><li class="ok-ex">ils se sont amusés</li></ul>`],
+    ],
+    trick: 'Avec « se », c\'est comme regarder dans un <b>miroir</b> 🪞 : le sujet se voit lui-même, alors le participe s\'accorde avec lui.',
+    q: [
+      C('Ce matin, Lina s\'est ___ tôt.', ['levée', 'levé', 'levés', 'lever'], 'S\'est → être ; Lina → féminin.'),
+      C('Les enfants se sont bien ___.', ['amusés', 'amusé', 'amuser', 'amusée'], 'Masculin pluriel → amusés.'),
+      C('Elles se sont ___ dans la piscine.', ['baignées', 'baignés', 'baigné', 'baignée'], 'Féminin pluriel → baignées.'),
+      C('Le chat s\'est ___ sous le lit.', ['caché', 'cachée', 'cachés', 'cacher'], 'Masculin singulier → caché.'),
+      C('Elle ___ réveillée en retard.', ['s\'est', 'c\'est', 'sait', 'ces'], 's\'est = s\'était.'),
+      C('Ils ___ couchés à minuit.', ['se sont', 'ce sont', 'se son', 'ont'], 'Verbe « se coucher » → se sont.'),
+      C('Tu ___ trompé de chemin, Hugo !', ['t\'es', 't\'ai', 'tes', 't\'est'], 'Tu → t\'es (comme tu es).'),
+      C('Nous ___ promenés au bord de la mer.', ['nous sommes', 'nous avons', 'sommes', 'nous somme'], 'Se promener → nous nous sommes promenés.'),
+      E('Ma sœur [c\'est|s\'est] [habillé|habillée] toute seule.', 's\'est (s\'était) ; ma sœur → habillée.'),
+      E('Les garçons [ce|se] sont [disputé|disputés] pour un ballon.', 'se sont ; masculin pluriel → disputés.'),
+      S('Quelle terminaison ?', ['-é', '-ée', '-és'], [['Il s\'est lav___.', 0], ['Elle s\'est lav___.', 1], ['Ils se sont lav___.', 2], ['Le roi s\'est fâch___.', 0], ['La reine s\'est fâch___.', 1], ['Les rois se sont fâch___.', 2]], 'Être → accord avec le sujet.', ['é', 'ée', 'és']),
+      P('Au passé composé, « se lever » se conjugue avec…', ['l\'auxiliaire être', 'l\'auxiliaire avoir', 'les deux'], 'Les verbes en « se » prennent toujours être.'),
+    ],
+  });
+
+  /* 18 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-reconnaitre', order: 670, emoji: '🔎', color: '#15803d',
+    title: 'Repérer le passé composé', sub: 'parmi les autres temps',
+    intro: 'Au milieu d\'autres temps (présent, imparfait, passé simple, futur), sauras-tu repérer le passé composé ? Indice : cherche toujours <b>deux mots</b> !',
+    cards: [
+      ['🗂️', 'Un verbe, plusieurs temps', `<div class="table-wrap"><table><tr><td>présent</td><td>il chante</td></tr><tr><td>imparfait</td><td>il chantait</td></tr><tr><td>passé simple</td><td>il chanta</td></tr><tr><td>futur</td><td>il chantera</td></tr><tr><td><b>passé composé</b></td><td>il <span class="hl">a chanté</span></td></tr></table></div>`],
+      ['⚠️', 'Attention aux faux passés composés', `<p>« Il <b>est</b> content » = verbe être au présent + adjectif. Ce n'est pas un passé composé !</p><p>« Il <b>a</b> un chat » = verbe avoir au présent (il possède).</p>`],
+    ],
+    trick: 'Passé composé = <b>auxiliaire + participe</b>. Si le 2e mot n\'est pas un participe (venu, mangé, pris…), ce n\'est pas un passé composé 🔎.',
+    q: [
+      P('Quelle forme est au passé composé ?', ['il a couru', 'il courait', 'il courut', 'il courra'], 'Auxiliaire + participe : a couru.'),
+      P('Quelle forme est au passé composé ?', ['nous sommes sortis', 'nous sortions', 'nous sortîmes', 'nous sortirons'], 'sommes + sortis.'),
+      P('Quelle forme est au passé composé ?', ['vous avez lu', 'vous lisiez', 'vous lûtes', 'vous lirez'], 'avez + lu.'),
+      P('« Il est content. » Est-ce un passé composé ?', ['Non, c\'est être au présent + un adjectif', 'Oui, être + participe'], '« Content » est un adjectif, pas un participe.', 'Non, c\'est être au présent + un adjectif'),
+      P('« Elle a un chat. » Est-ce un passé composé ?', ['Non, c\'est avoir au présent', 'Oui, avoir + participe'], '« Un chat » n\'est pas un participe : elle possède un chat.', 'Non, c\'est avoir au présent'),
+      P('« Elle a eu un chat. » Est-ce un passé composé ?', ['Oui, a + eu', 'Non, c\'est avoir au présent'], 'a (auxiliaire) + eu (participe de avoir).', 'Oui, a + eu'),
+      P('Quel est le temps de « je finis » ?', ['présent', 'passé composé', 'imparfait'], 'Un seul mot, terminaison -is : présent.'),
+      S('Passé composé ou autre ?', ['Passé composé', 'Autre temps'], [['tu as dormi', 0], ['tu dormais', 1], ['elle est née', 0], ['elle est grande', 1], ['ils ont eu', 0], ['ils ont un vélo', 1], ['je suis allé', 0], ['j\'allai', 1]], 'Il faut un auxiliaire ET un participe.'),
+      M('Relie chaque forme à son temps', [['il prit', 'passé simple'], ['il a pris', 'passé composé'], ['il prenait', 'imparfait'], ['il prendra', 'futur'], ['il prend', 'présent']], 'Le passé composé est le seul en deux mots.'),
+      E('Hier, nous [somme|sommes] allés au zoo et nous avons [vus|vu] des lions.', 'nous sommes ; avec avoir, pas d\'accord : vu.'),
+      C('Choisis le passé composé : Le bébé ___.', ['a pleuré', 'pleurait', 'pleura', 'pleure'], 'a + pleuré.'),
+      C('Choisis le passé composé : Mes parents ___.', ['sont rentrés', 'rentraient', 'rentrèrent', 'rentreront'], 'sont + rentrés.'),
+    ],
+  });
+
+  /* 19 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-atelier', order: 680, emoji: '🛠️', color: '#b45309',
+    title: 'Atelier : du présent au passé composé', sub: 'transformer les phrases',
+    intro: 'Atelier de transformation ! Je te donne une phrase au <b>présent</b>, tu choisis la bonne version au <b>passé composé</b>. Gare aux pièges cachés dans les terminaisons.',
+    cards: [
+      ['🔁', 'La recette', `<ol><li>Je trouve l'infinitif (il chante → chanter).</li><li>Je choisis l'auxiliaire : être ou avoir ?</li><li>Je conjugue l'auxiliaire au présent.</li><li>J'ajoute le participe (et j'accorde si c'est être).</li></ol>`],
+      ['📝', 'Exemples', `<ul><li>Elle part. → Elle <span class="hl">est partie</span>.</li><li>Nous lisons. → Nous <span class="hl">avons lu</span>.</li></ul>`],
+    ],
+    trick: 'Ne change <b>que</b> le verbe ! Le sujet et le reste de la phrase ne bougent pas 🛠️.',
+    q: [
+      CP('Mets au passé composé', 'Le chat saute. → Le chat ___.', ['a sauté', 'est sauté', 'a sauter', 'a sautait'], 'Sauter → avoir + sauté.'),
+      CP('Mets au passé composé', 'Elle arrive. → Elle ___.', ['est arrivée', 'est arrivé', 'a arrivé', 'a arrivée'], 'Arriver → être ; elle → arrivée.'),
+      CP('Mets au passé composé', 'Nous lisons. → Nous ___.', ['avons lu', 'avons lus', 'avons lisé', 'sommes lus'], 'Lire → avoir + lu.'),
+      CP('Mets au passé composé', 'Ils viennent. → Ils ___.', ['sont venus', 'ont venu', 'sont venu', 'sont venues'], 'Venir → être ; ils → venus.'),
+      CP('Mets au passé composé', 'Tu prends le bus. → Tu ___ le bus.', ['as pris', 'as prit', 'es pris', 'as prendu'], 'Prendre → as pris.'),
+      CP('Mets au passé composé', 'Je fais un vœu. → J\'___ un vœu.', ['ai fait', 'ai fais', 'ai faisé', 'ai fai'], 'Faire → fait.'),
+      CP('Mets au passé composé', 'Les filles dansent. → Les filles ___.', ['ont dansé', 'ont dansées', 'sont dansées', 'ont danser'], 'Avoir → pas d\'accord.'),
+      CP('Mets au passé composé', 'Vous ouvrez la boîte. → Vous ___ la boîte.', ['avez ouvert', 'avez ouvri', 'êtes ouvert', 'avez ouvrez'], 'Ouvrir → ouvert.'),
+      CP('Mets au passé composé', 'Ma tante descend. → Ma tante ___.', ['est descendue', 'est descendu', 'a descendu', 'est descendait'], 'Descendre → être ; ma tante → descendue.'),
+      CP('Mets au passé composé', 'Je finis. → J\'___.', ['ai fini', 'ai finis', 'ai finit', 'suis fini'], 'Finir → ai fini.'),
+      M('Relie le présent au passé composé', [['il voit', 'il a vu'], ['il vient', 'il est venu'], ['il dit', 'il a dit'], ['il boit', 'il a bu'], ['il part', 'il est parti']], 'Auxiliaire au présent + participe.'),
+      E('Ce matin, j\'ai [prit|pris] mon bol et j\'ai [buvé|bu] mon chocolat.', 'Se réveiller → je me suis réveillé ; boire → bu.'),
+    ],
+  });
+
+  /* 20 ----------------------------------------------------------------- */
+  L({
+    id: 'pcv-grand-defi', order: 690, emoji: '🏆', color: '#7f1d1d',
+    title: 'Le grand défi du volcan', sub: 'tout le passé composé',
+    intro: 'Tu es au <b>sommet du volcan</b> ! Dernière épreuve : un mélange de tout ce que tu as appris. Ça chauffe… 🔥',
+    cards: [
+      ['🧩', 'Formation', `${RULE}<p>Avec <b>être</b> : accord avec le sujet (elle est venu<span class="hl">e</span>). Avec <b>avoir</b> : pas d'accord avec le sujet.</p>`],
+      ['💬', 'Valeurs', `<ul><li>à l'<b>oral</b>, dans les <b>dialogues</b> et les textes <b>non littéraires</b> (journaux, résumés) ;</li><li>pour une action <b>avant</b> une action au présent (<b>antériorité</b>).</li></ul>`],
+      ['🔦', 'Les participes', `<p>-é (chanté), -i (fini), -u (vu), -is (pris), -it (dit, fait), et les rebelles (ouvert, peint, né, eu, été). Le <b>féminin</b> trahit la lettre muette.</p>`],
+    ],
+    trick: 'Trois réflexes : <b>quel auxiliaire ?</b> → <b>quel participe ?</b> → <b>j\'accorde ?</b> Tu vas tout déchirer 💪.',
+    q: [
+      P('Vrai ou faux : « Le passé composé comporte un auxiliaire au présent et un participe passé. »', ['Vrai', 'Faux'], 'Vrai : c\'est sa formation.', 'Vrai'),
+      P('Vrai ou faux : « Le passé composé est le principal temps employé dans les récits. »', ['Vrai', 'Faux'], 'Faux : dans les récits, c\'est le passé simple.', 'Faux'),
+      P('Vrai ou faux : « Le participe s\'accorde avec le sujet si l\'auxiliaire est être. »', ['Vrai', 'Faux'], 'Vrai : elle est venue, ils sont partis.', 'Vrai'),
+      C('Les sorcières sont ___ sur leurs balais.', ['parties', 'partis', 'parti', 'partie'], 'Être + féminin pluriel.'),
+      C('Les sorcières ont ___ une potion.', ['fait', 'faites', 'fais', 'faits'], 'Avoir → pas d\'accord ; une potion faite → fait.'),
+      C('— Tu ___ mon message ? — Oui, je l\'ai lu.', ['as reçu', 'reçus', 'recevais', 'as reçut'], 'Dialogue → passé composé ; recevoir → reçu.'),
+      C('Il a ___ son nom au tableau.', ['écrit', 'écris', 'écrivé', 'écri'], 'Une chose écrite → écrit.'),
+      C('Nous ___ montés en haut de la tour.', ['sommes', 'avons', 'somme', 'êtes'], 'Monter → être.'),
+      E('Les pompiers sont [arrivé|arrivés] et ils ont [éteind|éteint] le feu.', 'Être → arrivés ; éteindre → éteint.'),
+      E('Ma copine [ma|m\'a] dit qu\'elle [c\'est|s\'est] [perdu|perdue] en forêt.', 'm\'a = m\'avait ; s\'est = s\'était ; elle → perdue.'),
+      S('Quelle terminaison ?', ['-é', '-ée', '-ées'], [['Elle est rentr___.', 1], ['Elles ont jou___.', 0], ['Elles sont rentr___.', 2], ['Ma mère a cuisin___.', 0], ['La cloche a sonn___.', 0], ['Les cloches se sont arrêt___.', 2]], 'Avoir → é ; être → accord.', ['é', 'ée', 'ées']),
+      M('Relie l\'infinitif au participe', [['prendre', 'pris'], ['ouvrir', 'ouvert'], ['lire', 'lu'], ['naître', 'né'], ['finir', 'fini'], ['être', 'été']], 'Tous les participes de ton voyage sur le volcan !'),
+    ],
+  });
+})();
+
+</script>
+<script>/* data/exercises/60-foret-passe-simple.js */
+// Monde « La forêt des contes » : le passé simple et ses valeurs, 20 leçons (leçon 50 du manuel).
+// Peu de saisie au clavier : surtout des choix de terminaisons avec pièges.
+(function () {
+  const CHAPTER = 'La forêt des contes';
+  // Choix : avec 3-4 options, la bonne réponse est la 1re (les boutons sont mélangés à l'affichage).
+  // Avec 2 options (ordre fixe), on donne la réponse explicitement.
+  const C = (text, options, explain, answer) => ({ type: 'choice', text, options, answer: answer || options[0], explain });
+  const P = (prompt, options, explain, answer) => ({ type: 'choice', prompt, options, answer: answer || options[0], explain });
+  const CP = (prompt, text, options, explain, answer) => ({ type: 'choice', prompt, text, options, answer: answer || options[0], explain });
+  const E = (text, explain) => ({ type: 'errors', text, explain });
+  const S = (prompt, buckets, items, explain, fills) => {
+    const q = { type: 'sort', prompt, buckets, items: items.map(([t, b]) => ({ t, b })), explain };
+    if (fills) q.fills = fills;
+    return q;
+  };
+  const M = (prompt, pairs, explain) => ({ type: 'match', prompt, pairs, explain });
+  const L = (o) => ReviFun.registerExercise({
+    id: o.id, chapter: CHAPTER, order: o.order, title: o.title, subtitle: 'Forêt · ' + o.sub,
+    emoji: o.emoji, color: o.color,
+    sheet: { intro: o.intro, cards: o.cards.map(([emoji, title, html]) => ({ emoji, title, html })), trick: o.trick },
+    questions: o.q,
+  });
+
+  const TABLE = `<div class="table-wrap"><table>
+    <tr><th>1er groupe + aller<br><small>voyelle a</small></th><th>2e groupe<br><small>voyelle i</small></th><th>3e groupe<br><small>i ou u</small></th><th>venir, tenir<br><small>in</small></th></tr>
+    <tr><td>-ai</td><td>-is</td><td>-is / -us</td><td>-ins</td></tr>
+    <tr><td>-as</td><td>-is</td><td>-is / -us</td><td>-ins</td></tr>
+    <tr><td>-a</td><td>-it</td><td>-it / -ut</td><td>-int</td></tr>
+    <tr><td>-âmes</td><td>-îmes</td><td>-îmes / -ûmes</td><td>-înmes</td></tr>
+    <tr><td>-âtes</td><td>-îtes</td><td>-îtes / -ûtes</td><td>-întes</td></tr>
+    <tr><td>-èrent</td><td>-irent</td><td>-irent / -urent</td><td>-inrent</td></tr>
+  </table></div>`;
+
+  /* 1 ------------------------------------------------------------------ */
+  L({
+    id: 'psf-valeurs', order: 700, emoji: '🌲', color: '#166534',
+    title: 'À quoi sert le passé simple ?', sub: 'le temps des récits',
+    intro: 'Bienvenue dans la <b>forêt des contes</b> ! Ici, toutes les histoires se racontent au <b>passé simple</b>, le temps des <b>récits</b> écrits.',
+    cards: [
+      ['📖', 'Le temps des récits', `<p>Le passé simple s'utilise surtout à l'<b>écrit</b>, dans les <b>récits</b> d'événements passés (contes, romans, légendes).</p>`],
+      ['⚡', 'Il raconte les actions', `<ul><li>bien <b>délimitées</b> dans le temps : La compétition <span class="hl">dura</span> tout l'après-midi.</li><li><b>importantes</b>, qui font <b>avancer</b> l'histoire : Soudain, un navire <span class="hl">apparut</span> au loin.</li><li>de <b>premier plan</b>, par rapport aux actions secondaires à l'imparfait : Il lisait quand il <span class="hl">entendit</span> frapper à la porte.</li></ul>`],
+    ],
+    trick: 'Le passé simple, c\'est le <b>moteur</b> de l\'histoire 🚂 : à chaque verbe au passé simple, il se passe quelque chose de nouveau !',
+    q: [
+      P('Le passé simple s\'utilise surtout…', ['à l\'écrit, dans les récits', 'à l\'oral, entre copains', 'dans les textos'], 'C\'est le temps des récits écrits.'),
+      P('Dans quel texte trouve-t-on le plus de passés simples ?', ['un conte', 'une conversation', 'un SMS'], 'Les contes et romans sont des récits.'),
+      P('« Soudain, un navire apparut au loin. » Le verbe « apparut »…', ['fait avancer l\'histoire', 'décrit le décor', 'exprime une habitude'], 'Une action importante, au premier plan.'),
+      P('« La compétition dura tout l\'après-midi. » Cette action est…', ['bien délimitée dans le temps', 'une habitude', 'une description'], 'Elle a un début et une fin : tout l\'après-midi.'),
+      P('« Il lisait quand il entendit frapper. » Quelle action est au premier plan ?', ['il entendit', 'il lisait'], 'L\'action principale est au passé simple ; l\'action secondaire à l\'imparfait.', 'il entendit'),
+      P('« Il lisait quand il entendit frapper. » Quel est le temps de « lisait » ?', ['imparfait', 'passé simple', 'présent'], 'L\'action secondaire, en arrière-plan, est à l\'imparfait.'),
+      C('Il était une fois un prince. Un matin, il ___ à cheval.', ['monta', 'montait', 'est monté', 'monte'], 'Une action précise qui lance l\'histoire → passé simple.'),
+      C('Le loup frappa à la porte, puis il ___.', ['entra', 'entrait', 'entre', 'est entré'], 'Une suite d\'actions dans un récit → passé simple.'),
+      S('Premier plan ou arrière-plan ?', ['Premier plan (passé simple)', 'Arrière-plan (imparfait)'], [['le dragon surgit', 0], ['il faisait nuit', 1], ['la princesse cria', 0], ['la forêt était sombre', 1], ['le chevalier dégaina', 0], ['le vent soufflait', 1]], 'Actions qui font avancer → passé simple ; décor → imparfait.'),
+      M('Relie chaque phrase à sa valeur', [['Le match dura deux heures.', 'action délimitée'], ['Soudain, le loup bondit.', 'action qui fait avancer l\'histoire'], ['Il pleuvait depuis le matin.', 'décor (imparfait)']], 'Le passé simple : actions délimitées, importantes, de premier plan.'),
+      P('Vrai ou faux : « Le passé simple s\'utilise surtout dans les dialogues. »', ['Vrai', 'Faux'], 'Faux : dans les dialogues, on utilise le passé composé.', 'Faux'),
+      P('Combien de mots forme un verbe au passé simple ?', ['un seul', 'deux', 'trois'], 'Passé simple = un seul mot (il chanta). Passé composé = deux (il a chanté).'),
+    ],
+  });
+
+  /* 2 ------------------------------------------------------------------ */
+  L({
+    id: 'psf-1er-singulier', order: 710, emoji: '🍄', color: '#15803d',
+    title: '1er groupe : je, tu, il', sub: '-ai, -as, -a',
+    intro: 'Les verbes en <b>-er</b> ont un passé simple en <b>a</b>. Au singulier : <b>-ai, -as, -a</b>. Attention : <b>pas de t</b> à la 3e personne !',
+    cards: [
+      ['📋', 'Chanter au singulier', `<div class="table-wrap"><table><tr><td>je chant<span class="hl">ai</span></td></tr><tr><td>tu chant<span class="hl">as</span></td></tr><tr><td>il, elle chant<span class="hl">a</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">il chantat</li><li class="ko-ex">il chantit</li><li class="ok-ex">il chanta</li><li class="ko-ex">je chantis</li><li class="ok-ex">je chantai</li></ul>`],
+    ],
+    trick: 'Le 1er groupe aime la lettre <b>a</b> 🅰️ : chant<b>a</b>i, chant<b>a</b>s, chant<b>a</b>. Et la 3e personne est toute nue : <b>il chanta</b>, rien derrière !',
+    q: [
+      C('Le renard ___ dans le terrier.', ['entra', 'entrat', 'entrit', 'entras'], 'Il → -a, sans t.'),
+      C('Tu ___ la porte du château.', ['poussas', 'poussa', 'poussis', 'poussat'], 'Tu → -as.'),
+      C('Je ___ un petit cri.', ['poussai', 'poussa', 'poussis', 'poussat'], 'Je → -ai.'),
+      C('La fée ___ sa baguette.', ['leva', 'levat', 'levit', 'levas'], 'Elle → -a.'),
+      C('Soudain, le vent ___.', ['tourna', 'tournat', 'tournit', 'tournut'], 'Verbe en -er → voyelle a, sans t.'),
+      C('J\'___ la lettre en silence.', ['écoutai', 'écoutas', 'écoutis', 'écouta'], 'Je → -ai.'),
+      C('Tu ___ à la fenêtre.', ['frappas', 'frappa', 'frappis', 'frappat'], 'Tu → -as.'),
+      C('Le chevalier ___ le pont.', ['traversa', 'traversat', 'traversit', 'traversut'], 'Il → -a.'),
+      E('Le hibou [regardat|regarda] la lune et il [chantit|chanta].', '1er groupe : -a, sans t.'),
+      E('Je [marchis|marchai] longtemps, puis je [trouva|trouvai] une cabane.', 'Je → -ai.'),
+      S('Quelle terminaison ?', ['-ai', '-as', '-a'], [['je dans___', 0], ['tu dans___', 1], ['il dans___', 2], ['je cri___', 0], ['tu cri___', 1], ['elle cri___', 2]], 'je -ai, tu -as, il -a.', ['ai', 'as', 'a']),
+      M('Relie le sujet au verbe', [['je', 'sautai'], ['tu', 'sautas'], ['la grenouille', 'sauta']], '1er groupe : -ai, -as, -a.'),
+    ],
+  });
+
+  /* 3 ------------------------------------------------------------------ */
+  L({
+    id: 'psf-1er-pluriel', order: 720, emoji: '🦊', color: '#0f766e',
+    title: '1er groupe : nous, vous, ils', sub: '-âmes, -âtes, -èrent',
+    intro: 'Au pluriel, le 1er groupe porte un <b>chapeau</b> (accent circonflexe) avec nous et vous, et un <b>accent grave</b> avec ils.',
+    cards: [
+      ['📋', 'Chanter au pluriel', `<div class="table-wrap"><table><tr><td>nous chant<span class="hl">âmes</span></td></tr><tr><td>vous chant<span class="hl">âtes</span></td></tr><tr><td>ils, elles chant<span class="hl">èrent</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">ils chantairent</li><li class="ko-ex">ils chantérent</li><li class="ok-ex">ils chantèrent</li><li class="ko-ex">nous chantâmmes</li><li class="ok-ex">nous chantâmes</li></ul>`],
+    ],
+    trick: 'Nous et vous mettent leur <b>chapeau</b> 🎩 sur le a : <b>âmes, âtes</b>. Ils, eux, font un <b>accent grave</b> qui descend comme un toboggan : <b>èrent</b> 🛝.',
+    q: [
+      C('Nous ___ toute la nuit.', ['marchâmes', 'marchames', 'marchèrent', 'marchîmes'], 'Nous → -âmes avec accent circonflexe.'),
+      C('Vous ___ le trésor.', ['cherchâtes', 'cherchates', 'cherchîtes', 'cherchèrent'], 'Vous → -âtes.'),
+      C('Les loups ___ à la lune.', ['hurlèrent', 'hurlérent', 'hurlairent', 'hurlirent'], 'Ils → -èrent, accent grave.'),
+      C('Les enfants ___ dans la forêt.', ['jouèrent', 'jouérent', 'jouairent', 'jouâmes'], 'Ils → -èrent.'),
+      C('Nous ___ un feu.', ['allumâmes', 'allumèrent', 'allumîmes', 'allumammes'], 'Nous → -âmes.'),
+      C('Les oiseaux ___ vers le sud.', ['volèrent', 'volairent', 'volirent', 'volérent'], 'Ils → -èrent.'),
+      C('Vous ___ la rivière à la nage.', ['traversâtes', 'traversèrent', 'traversîtes', 'traversates'], 'Vous → -âtes.'),
+      C('Les sorcières ___ de joie.', ['dansèrent', 'dansérent', 'dansirent', 'dansairent'], 'Ils → -èrent.'),
+      E('Les nains [chantérent|chantèrent] et nous [dansames|dansâmes].', 'ils -èrent (grave) ; nous -âmes (circonflexe).'),
+      E('Vous [arrivèrent|arrivâtes] et ils vous [saluairent|saluèrent].', 'vous -âtes ; ils -èrent.'),
+      S('Quelle terminaison ?', ['-âmes', '-âtes', '-èrent'], [['nous parl___', 0], ['vous parl___', 1], ['ils parl___', 2], ['nous rêv___', 0], ['vous rêv___', 1], ['elles rêv___', 2]], 'nous -âmes, vous -âtes, ils -èrent.', ['âmes', 'âtes', 'èrent']),
+      M('Relie le sujet au verbe', [['nous', 'grimpâmes'], ['vous', 'grimpâtes'], ['les écureuils', 'grimpèrent'], ['l\'écureuil', 'grimpa']], 'nous -âmes, vous -âtes, ils -èrent, il -a.'),
+    ],
+  });
+
+  /* 4 ------------------------------------------------------------------ */
+  L({
+    id: 'psf-aller-cer-ger', order: 730, emoji: '🐿️', color: '#a16207',
+    title: 'Aller, -cer, -ger', sub: 'il alla, il commença, il mangea',
+    intro: '<b>Aller</b> est du 3e groupe, mais au passé simple il fait comme le 1er : <b>j\'allai</b>. Et les verbes en <b>-cer</b> et <b>-ger</b> ont besoin d\'aide devant le <b>a</b> !',
+    cards: [
+      ['🚶', 'Aller', `<p>j'all<span class="hl">ai</span>, tu all<span class="hl">as</span>, il all<span class="hl">a</span>, nous all<span class="hl">âmes</span>, vous all<span class="hl">âtes</span>, ils all<span class="hl">èrent</span></p>`],
+      ['🦢', '-cer et -ger', `<ul><li>commen<span class="hl">ç</span>a, nous commen<span class="hl">ç</span>âmes <small>(ç devant a)</small></li><li>man<span class="hl">ge</span>a, nous man<span class="hl">ge</span>âmes <small>(e devant a)</small></li><li>mais : ils commen<b>c</b>èrent, ils man<b>g</b>èrent <small>(devant è, pas besoin)</small></li></ul>`],
+    ],
+    trick: 'Devant <b>a</b>, le c a besoin d\'une <b>cédille</b> 🦢 et le g d\'un <b>e</b> pour garder leur son doux. Devant <b>è</b>, ils se débrouillent seuls !',
+    q: [
+      C('Le petit chaperon ___ chez sa grand-mère.', ['alla', 'allat', 'allit', 'allut'], 'Aller → comme le 1er groupe : il alla.'),
+      C('Nous ___ au marché.', ['allâmes', 'allîmes', 'allèrent', 'allames'], 'Nous → -âmes.'),
+      C('Les pirates ___ vers l\'île.', ['allèrent', 'allirent', 'allérent', 'allâmes'], 'Ils → -èrent.'),
+      C('L\'ogre ___ tout le gâteau.', ['mangea', 'manga', 'mangeat', 'mangut'], 'Devant a : ge → mangea.'),
+      C('La pluie ___ à tomber.', ['commença', 'commenca', 'commençat', 'commencit'], 'Devant a : ç → commença.'),
+      C('Nous ___ la forêt.', ['partageâmes', 'partagâmes', 'partageames', 'partagèrent'], 'Devant â : ge → partageâmes.'),
+      C('Ils ___ leurs bagages.', ['placèrent', 'plaçèrent', 'placérent', 'plaçâmes'], 'Devant è : pas de cédille → placèrent.'),
+      C('Les enfants ___ des crêpes.', ['mangèrent', 'mangeèrent', 'mangérent', 'mangeâmes'], 'Devant è : pas de e → mangèrent.'),
+      E('Le géant [mangat|mangea] et il [commenca|commença] à ronfler.', 'mangea (ge devant a) ; commença (ç devant a).'),
+      E('Nous [lancâmes|lançâmes] la balle et ils la [rattrapérent|rattrapèrent].', 'ç devant â ; ils -èrent.'),
+      S('Avec ou sans aide ?', ['ç ou ge', 'c ou g tout seul'], [['il avan___a', 0], ['ils avan___èrent', 1], ['il plon___a', 0], ['ils plon___èrent', 1], ['nous na___âmes', 0]], 'Devant a ou â : ç et ge. Devant è : c et g seuls.', ['ç ou ge', 'c ou g']),
+      M('Relie le sujet au verbe', [['j\'', 'allai'], ['tu', 'allas'], ['il', 'alla'], ['nous', 'allâmes'], ['ils', 'allèrent']], 'Aller se conjugue comme le 1er groupe au passé simple.'),
+    ],
+  });
+
+  /* 5 ------------------------------------------------------------------ */
+  L({
+    id: 'psf-2e-singulier', order: 740, emoji: '🌳', color: '#4d7c0f',
+    title: '2e groupe : je, tu, il', sub: '-is, -is, -it',
+    intro: 'Les verbes du <b>2e groupe</b> (finir, grandir, bondir…) ont un passé simple en <b>i</b> : <b>-is, -is, -it</b>. Et cette fois, il y a bien un <b>t</b> !',
+    cards: [
+      ['📋', 'Finir au singulier', `<div class="table-wrap"><table><tr><td>je fin<span class="hl">is</span></td></tr><tr><td>tu fin<span class="hl">is</span></td></tr><tr><td>il, elle fin<span class="hl">it</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">il fina</li><li class="ko-ex">il finissa</li><li class="ok-ex">il finit</li><li class="ko-ex">je finai</li><li class="ok-ex">je finis</li></ul>`],
+    ],
+    trick: 'Le 2e groupe aime le <b>i</b> 🌳. Et au singulier, c\'est pareil qu\'au présent : je finis, tu finis, il finit. C\'est l\'histoire qui dit le temps !',
+    q: [
+      C('Le lapin ___ dans les buissons.', ['bondit', 'bonda', 'bondissa', 'bondut'], 'Bondir (2e groupe) → il bondit.'),
+      C('Je ___ mon repas en vitesse.', ['finis', 'finai', 'finissai', 'finus'], 'Je → -is.'),
+      C('Tu ___ le chemin de droite.', ['choisis', 'choisas', 'choisit', 'choisissas'], 'Tu → -is.'),
+      C('Le chêne ___ pendant cent ans.', ['grandit', 'granda', 'grandissa', 'grandut'], 'Il → -it.'),
+      C('Le chien ___ à son maître.', ['obéit', 'obéa', 'obéissa', 'obéis'], 'Il → -it.'),
+      C('J\'___ le portail.', ['franchis', 'franchai', 'franchit', 'franchissai'], 'Je → -is.'),
+      C('La princesse ___ de colère.', ['rougit', 'rougea', 'rougissa', 'rougis'], 'Elle → -it.'),
+      C('Tu ___ enfin.', ['réussis', 'réussas', 'réussit', 'réussissas'], 'Tu → -is.'),
+      E('Le dragon [rugissa|rugit] et le chevalier [pâla|pâlit].', '2e groupe : il -it.'),
+      E('Je [remplai|remplis] mon sac et je [partai|partis].', 'Remplir → je remplis ; partir → je partis : voyelle i.'),
+      S('Quelle terminaison ?', ['-is', '-it'], [['je nourr___', 0], ['il nourr___', 1], ['tu nourr___', 0], ['elle nourr___', 1], ['je bât___', 0], ['le roi bât___', 1]], 'je, tu → -is ; il → -it.', ['is', 'it']),
+      M('Relie le sujet au verbe', [['la reine', 'applaudit'], ['je', 'applaudis'], ['les gens', 'applaudirent']], '2e groupe : -is, -is, -it… -irent.'),
+    ],
+  });
+
+  /* 6 ------------------------------------------------------------------ */
+  L({
+    id: 'psf-2e-pluriel', order: 750, emoji: '🍂', color: '#65a30d',
+    title: '2e groupe : nous, vous, ils', sub: '-îmes, -îtes, -irent',
+    intro: 'Au pluriel, le 2e groupe met un <b>chapeau sur le i</b> avec nous et vous : <b>-îmes, -îtes</b>. Avec ils : <b>-irent</b>.',
+    cards: [
+      ['📋', 'Finir au pluriel', `<div class="table-wrap"><table><tr><td>nous fin<span class="hl">îmes</span></td></tr><tr><td>vous fin<span class="hl">îtes</span></td></tr><tr><td>ils, elles fin<span class="hl">irent</span></td></tr></table></div>`],
+      ['🪤', 'Ne confonds pas avec le présent', `<ul><li>présent : nous fin<b>issons</b>, ils fin<b>issent</b></li><li>passé simple : nous fin<span class="hl">îmes</span>, ils fin<span class="hl">irent</span></li><li class="ko-ex">ils finissèrent</li></ul>`],
+    ],
+    trick: 'Au passé simple, le 2e groupe <b>perd son « iss »</b> 🐍 : nous fin<b>iss</b>ons (présent) → nous fin<b>îmes</b> (passé simple).',
+    q: [
+      C('Nous ___ la course ensemble.', ['finîmes', 'finissâmes', 'finimes', 'finâmes'], 'Nous → -îmes, sans « iss ».'),
+      C('Vous ___ le bon trésor.', ['choisîtes', 'choisissâtes', 'choisâtes', 'choisites'], 'Vous → -îtes.'),
+      C('Les arbres ___ très vite.', ['grandirent', 'grandissèrent', 'grandèrent', 'grandîrent'], 'Ils → -irent.'),
+      C('Les spectateurs ___ très fort.', ['applaudirent', 'applaudissèrent', 'applaudèrent', 'applaudîrent'], 'Ils → -irent ; applaudissent = présent.'),
+      C('Nous ___ un abri.', ['bâtîmes', 'bâtissâmes', 'bâtâmes', 'bâtimes'], 'Nous → -îmes.'),
+      C('Les cerfs ___ hors du bois.', ['surgirent', 'surgèrent', 'surgissèrent', 'surgîrent'], 'Ils → -irent.'),
+      C('Vous ___ aux ordres du roi.', ['obéîtes', 'obéissâtes', 'obéâtes', 'obéites'], 'Vous → -îtes.'),
+      C('Elles ___ leurs paniers de fruits.', ['remplirent', 'remplissèrent', 'remplèrent', 'remplîrent'], 'Elles → -irent.'),
+      E('Les fées [réunissèrent|réunirent] les lutins et nous [finimes|finîmes] la fête.', 'ils -irent ; nous -îmes avec chapeau.'),
+      E('Vous [saisâtes|saisîtes] vos épées et les ogres [blêmissèrent|blêmirent].', 'vous -îtes ; ils -irent.'),
+      S('Quelle terminaison ?', ['-îmes', '-îtes', '-irent'], [['nous ag___', 0], ['vous ag___', 1], ['ils ag___', 2], ['nous rempl___', 0], ['vous rempl___', 1], ['elles rempl___', 2]], 'nous -îmes, vous -îtes, ils -irent.', ['îmes', 'îtes', 'irent']),
+      S('Présent ou passé simple ?', ['Présent', 'Passé simple'], [['nous finissons', 0], ['nous finîmes', 1], ['ils grandissent', 0], ['ils grandirent', 1], ['vous choisissez', 0], ['vous choisîtes', 1]], 'Le passé simple perd le « iss ».'),
+    ],
+  });
+
+  /* 7 ------------------------------------------------------------------ */
+  L({
+    id: 'psf-3e-i', order: 760, emoji: '🧙', color: '#6d28d9',
+    title: '3e groupe en i (1)', sub: 'prit, mit, dit, fit, vit',
+    intro: 'Beaucoup de verbes du <b>3e groupe</b> ont un passé simple en <b>i</b>, avec les mêmes terminaisons que finir. Le piège : leur radical est parfois tout raccourci !',
+    cards: [
+      ['📋', 'Les stars en i', `<div class="table-wrap"><table><tr><th>infinitif</th><th>il</th><th>nous</th><th>ils</th></tr><tr><td>prendre</td><td><span class="hl">prit</span></td><td>prîmes</td><td>prirent</td></tr><tr><td>mettre</td><td><span class="hl">mit</span></td><td>mîmes</td><td>mirent</td></tr><tr><td>dire</td><td><span class="hl">dit</span></td><td>dîmes</td><td>dirent</td></tr><tr><td>faire</td><td><span class="hl">fit</span></td><td>fîmes</td><td>firent</td></tr><tr><td>voir</td><td><span class="hl">vit</span></td><td>vîmes</td><td>virent</td></tr></table></div>`],
+      ['🪤', 'Les pièges du manuel', `<ul><li class="ko-ex">nous faisâmes</li><li class="ok-ex">nous fîmes</li><li class="ko-ex">je disa</li><li class="ok-ex">je dis</li><li class="ko-ex">il prena, il voya</li><li class="ok-ex">il prit, il vit</li></ul>`],
+    ],
+    trick: 'Ces verbes sont <b>pressés</b> 🏃 : ils raccourcissent leur radical. Faire → <b>f</b>it, voir → <b>v</b>it, prendre → <b>pr</b>it, mettre → <b>m</b>it.',
+    q: [
+      C('Le sorcier ___ sa baguette.', ['prit', 'prena', 'prenit', 'prendit'], 'Prendre → il prit.'),
+      C('Nous ___ une potion magique.', ['fîmes', 'faisâmes', 'faisîmes', 'fimes'], 'Faire → nous fîmes (piège du manuel !).'),
+      C('Je ___ « Abracadabra ! ».', ['dis', 'disa', 'disai', 'dit'], 'Dire → je dis.'),
+      C('Elle ___ son manteau.', ['mit', 'metta', 'mettit', 'mis'], 'Mettre → elle mit.'),
+      C('Les enfants ___ une lueur.', ['virent', 'voyèrent', 'voirent', 'vurent'], 'Voir → ils virent.'),
+      C('Ce jour-là, vous ___ la vérité.', ['dîtes', 'disâtes', 'disîtes', 'dites'], 'Dire → vous dîtes (avec chapeau).'),
+      C('Ils ___ un grand feu.', ['firent', 'faisèrent', 'fairent', 'furent'], 'Faire → ils firent.'),
+      C('Tu ___ le loup au loin.', ['vis', 'voyas', 'vus', 'voyis'], 'Voir → tu vis.'),
+      E('Le roi [prena|prit] la parole et [disa|dit] : « Silence ! »', 'Prendre → prit ; dire → dit.'),
+      E('Nous [faisâmes|fîmes] un vœu et nous [voyâmes|vîmes] une étoile.', 'Faire → fîmes ; voir → vîmes.'),
+      M('Relie l\'infinitif au passé simple', [['prendre', 'il prit'], ['mettre', 'il mit'], ['dire', 'il dit'], ['faire', 'il fit'], ['voir', 'il vit']], 'Des radicaux tout courts !'),
+      S('Correct ou piège ?', ['Correct', 'Piège'], [['nous fîmes', 0], ['nous faisâmes', 1], ['je dis', 0], ['je disa', 1], ['ils prirent', 0], ['ils prenèrent', 1]], 'Les pièges viennent du 1er groupe (-a, -âmes, -èrent).'),
+    ],
+  });
+
+  /* 8 ------------------------------------------------------------------ */
+  L({
+    id: 'psf-3e-i-bis', order: 770, emoji: '🦉', color: '#7e22ce',
+    title: '3e groupe en i (2)', sub: 'partit, répondit, écrivit…',
+    intro: 'D\'autres verbes du 3e groupe font leur passé simple en <b>i</b> : <b>partir, sortir, dormir, répondre, entendre, perdre, écrire, ouvrir, rire</b>…',
+    cards: [
+      ['📋', 'La suite de la liste', `<div class="table-wrap"><table><tr><td>partir → il <span class="hl">partit</span></td><td>répondre → il <span class="hl">répondit</span></td></tr><tr><td>sortir → il <span class="hl">sortit</span></td><td>entendre → il <span class="hl">entendit</span></td></tr><tr><td>dormir → il <span class="hl">dormit</span></td><td>perdre → il <span class="hl">perdit</span></td></tr><tr><td>écrire → il <span class="hl">écrivit</span></td><td>ouvrir → il <span class="hl">ouvrit</span></td></tr><tr><td>rire → il <span class="hl">rit</span></td><td>conduire → il <span class="hl">conduisit</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">il ouvra, il répondut</li><li class="ok-ex">il ouvrit, il répondit</li></ul>`],
+    ],
+    trick: 'Les verbes en <b>-dre</b> comme répondre, entendre, perdre, descendre font presque tous <b>-it</b> : il répond<b>it</b>, il entend<b>it</b> 🦉.',
+    q: [
+      C('Le hibou ___ un bruit.', ['entendit', 'entenda', 'entendut', 'entendat'], 'Entendre → il entendit.'),
+      C('Le prince ___ au galop.', ['partit', 'parta', 'partut', 'partat'], 'Partir → il partit.'),
+      C('Elle ___ une longue lettre.', ['écrivit', 'écrivat', 'écrit', 'écriva'], 'Écrire → elle écrivit.'),
+      C('Tu ___ la boîte mystérieuse.', ['ouvris', 'ouvras', 'ouvrus', 'ouvra'], 'Ouvrir → tu ouvris : voyelle i.'),
+      C('Les chevaliers ___ du château.', ['sortirent', 'sortèrent', 'sorturent', 'sortairent'], 'Sortir → ils sortirent.'),
+      C('Le roi ___ aux éclats.', ['rit', 'ria', 'riat', 'riut'], 'Rire → il rit.'),
+      C('Vous ___ votre chemin.', ['perdîtes', 'perdâtes', 'perdûtes', 'perdites'], 'Perdre → vous perdîtes.'),
+      C('La sorcière ne ___ rien.', ['répondit', 'réponda', 'répondut', 'répondat'], 'Répondre → elle répondit.'),
+      E('Le lutin [ouvra|ouvrit] la porte et [descenda|descendit] à la cave.', 'Ouvrir → ouvrit ; descendre → descendit.'),
+      E('Les ogres [dormèrent|dormirent] et nous [sortâmes|sortîmes] sans bruit.', 'Dormir → dormirent ; sortir → sortîmes.'),
+      M('Relie l\'infinitif au passé simple', [['écrire', 'il écrivit'], ['rire', 'il rit'], ['ouvrir', 'il ouvrit'], ['conduire', 'il conduisit'], ['perdre', 'il perdit']], 'Tous en i !'),
+      S('Quelle terminaison pour « ils » ?', ['-irent', '-èrent'], [['ils répond___', 0], ['ils chant___', 1], ['ils entend___', 0], ['ils jou___', 1], ['ils ouvr___', 0], ['ils march___', 1]], 'Verbes en -er → -èrent ; verbes en i → -irent.', ['irent', 'èrent']),
+    ],
+  });
+
+  /* 9 ------------------------------------------------------------------ */
+  L({
+    id: 'psf-3e-u', order: 780, emoji: '🐺', color: '#1e3a8a',
+    title: '3e groupe en u (1)', sub: 'courut, lut, but, voulut…',
+    intro: 'Certains verbes du 3e groupe choisissent la voyelle <b>u</b> : <b>-us, -us, -ut, -ûmes, -ûtes, -urent</b>.',
+    cards: [
+      ['📋', 'Les stars en u', `<div class="table-wrap"><table><tr><th>infinitif</th><th>il</th><th>vous</th><th>ils</th></tr><tr><td>courir</td><td><span class="hl">courut</span></td><td>courûtes</td><td>coururent</td></tr><tr><td>lire</td><td><span class="hl">lut</span></td><td>lûtes</td><td>lurent</td></tr><tr><td>boire</td><td><span class="hl">but</span></td><td>bûtes</td><td>burent</td></tr><tr><td>vouloir</td><td><span class="hl">voulut</span></td><td>voulûtes</td><td>voulurent</td></tr><tr><td>pouvoir</td><td><span class="hl">put</span></td><td>pûtes</td><td>purent</td></tr><tr><td>savoir</td><td><span class="hl">sut</span></td><td>sûtes</td><td>surent</td></tr></table></div>`],
+      ['🪤', 'Le piège du manuel', `<ul><li class="ko-ex">vous voulâtes</li><li class="ok-ex">vous voulûtes</li><li class="ko-ex">il lisa</li><li class="ok-ex">il lut</li></ul>`],
+    ],
+    trick: 'Le <b>participe passé</b> t\'aide : couru → il cour<b>ut</b>, lu → il l<b>ut</b>, bu → il b<b>ut</b>, voulu → il voul<b>ut</b>. Participe en u → passé simple en u 🐺.',
+    q: [
+      C('Le loup ___ vers la maison.', ['courut', 'coura', 'courit', 'courrut'], 'Courir → il courut.'),
+      C('Vous ___ partir.', ['voulûtes', 'voulâtes', 'voulîtes', 'voulutes'], 'Vouloir → vous voulûtes (piège du manuel !).'),
+      C('Le magicien ___ le vieux grimoire.', ['lut', 'lisa', 'lit', 'lisit'], 'Lire → il lut.'),
+      C('Les voyageurs ___ à la source.', ['burent', 'buvèrent', 'boirent', 'buvirent'], 'Boire → ils burent.'),
+      C('Je ne ___ pas répondre.', ['pus', 'pouvai', 'pouvis', 'put'], 'Pouvoir → je pus.'),
+      C('Nous ___ enfin la vérité.', ['sûmes', 'savâmes', 'sûtes', 'savîmes'], 'Savoir → nous sûmes.'),
+      C('Elles ___ jusqu\'au village.', ['coururent', 'courèrent', 'courirent', 'courrurent'], 'Courir → elles coururent (un seul r).'),
+      C('Tu ___ ce conte en une heure.', ['lus', 'lisas', 'lis', 'lisus'], 'Lire → tu lus.'),
+      E('Le géant [buva|but] l\'eau du lac et [voula|voulut] encore.', 'Boire → but ; vouloir → voulut.'),
+      E('Vous [lisâtes|lûtes] la carte et vous [courâtes|courûtes] au trésor.', 'Lire → lûtes ; courir → courûtes.'),
+      M('Relie le participe au passé simple', [['couru', 'il courut'], ['lu', 'il lut'], ['bu', 'il but'], ['su', 'il sut'], ['pu', 'il put']], 'Participe en u → passé simple en u.'),
+      S('Correct ou piège ?', ['Correct', 'Piège'], [['vous voulûtes', 0], ['vous voulâtes', 1], ['il lut', 0], ['il lisa', 1], ['ils burent', 0], ['ils buvèrent', 1]], 'Ces verbes prennent la voyelle u.'),
+    ],
+  });
+
+  /* 10 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-3e-u-bis', order: 790, emoji: '🌙', color: '#1e40af',
+    title: '3e groupe en u (2)', sub: 'crut, dut, connut, vécut…',
+    intro: 'La forêt est pleine de verbes en <b>u</b> : <b>croire, devoir, connaître, recevoir, apercevoir, paraître, vivre</b>… Certains cachent bien leur jeu !',
+    cards: [
+      ['📋', 'La suite de la liste', `<div class="table-wrap"><table><tr><td>croire → il <span class="hl">crut</span></td><td>devoir → il <span class="hl">dut</span></td></tr><tr><td>connaître → il <span class="hl">connut</span></td><td>paraître → il <span class="hl">parut</span></td></tr><tr><td>recevoir → il <span class="hl">reçut</span></td><td>apercevoir → il <span class="hl">aperçut</span></td></tr><tr><td>vivre → il <span class="hl">vécut</span></td><td>mourir → il <span class="hl">mourut</span></td></tr></table></div>`],
+      ['🦢', 'La cédille', `<p>Recevoir et apercevoir gardent le son [s] devant u grâce à la cédille : il re<span class="hl">ç</span>ut, il aper<span class="hl">ç</span>ut.</p>`],
+    ],
+    trick: 'Le plus fou : <b>vivre</b> → il <b>vécut</b> 🤯. Et « apparut », « disparut » viennent de paraître : un navire appar<b>ut</b> au loin !',
+    q: [
+      C('Le berger ___ voir un fantôme.', ['crut', 'croya', 'croyit', 'crit'], 'Croire → il crut.'),
+      C('Le prince ___ un message.', ['reçut', 'recut', 'recevit', 'reçeva'], 'Recevoir → il reçut, avec cédille.'),
+      C('Soudain, un navire ___ au loin.', ['apparut', 'apparit', 'apparaissa', 'apparat'], 'Apparaître → il apparut.'),
+      C('Ils ___ heureux très longtemps.', ['vécurent', 'vivèrent', 'vivirent', 'vécèrent'], 'Vivre → ils vécurent.'),
+      C('Nous ___ rentrer avant la nuit.', ['dûmes', 'devâmes', 'dumes', 'devîmes'], 'Devoir → nous dûmes.'),
+      C('Le chevalier ___ un dragon caché.', ['aperçut', 'apercut', 'aperçit', 'aperceva'], 'Apercevoir → il aperçut.'),
+      C('La fée ___ dans un nuage.', ['disparut', 'disparit', 'disparaissa', 'disparat'], 'Disparaître → elle disparut.'),
+      C('Je ___ tout de suite cette voix.', ['reconnus', 'reconnaissai', 'reconnis', 'reconnai'], 'Reconnaître → je reconnus.'),
+      E('Le vieux roi [vivit|vécut] cent ans et [connaissa|connut] la paix.', 'Vivre → vécut ; connaître → connut.'),
+      E('Les enfants crurent le lutin et [recevèrent|reçurent] un cadeau.', 'Recevoir → ils reçurent.'),
+      M('Relie l\'infinitif au passé simple', [['vivre', 'il vécut'], ['croire', 'il crut'], ['devoir', 'il dut'], ['connaître', 'il connut'], ['paraître', 'il parut']], 'Tous en u !'),
+      S('i ou u ?', ['en i', 'en u'], [['il prit', 0], ['il crut', 1], ['il fit', 0], ['il dut', 1], ['il vit', 0], ['il vécut', 1]], 'Prendre, faire, voir → i ; croire, devoir, vivre → u.'),
+    ],
+  });
+
+  /* 11 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-etre-avoir', order: 800, emoji: '👑', color: '#854d0e',
+    title: 'Être et avoir', sub: 'il fut, il eut',
+    intro: 'Les deux rois de la conjugaison ! Au passé simple, <b>être</b> et <b>avoir</b> sont tous les deux en <b>u</b> : <b>il fut</b> et <b>il eut</b>.',
+    cards: [
+      ['📋', 'Être et avoir', `<div class="table-wrap"><table><tr><th>être</th><th>avoir</th></tr><tr><td>je <span class="hl">fus</span></td><td>j'<span class="hl">eus</span></td></tr><tr><td>tu fus</td><td>tu eus</td></tr><tr><td>il <span class="hl">fut</span></td><td>il <span class="hl">eut</span></td></tr><tr><td>nous fûmes</td><td>nous eûmes</td></tr><tr><td>vous fûtes</td><td>vous eûtes</td></tr><tr><td>ils <span class="hl">furent</span></td><td>ils <span class="hl">eurent</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">il eu (participe !)</li><li class="ok-ex">il eut</li><li class="ko-ex">ils eûrent, ils fûrent</li><li class="ok-ex">ils eurent, ils furent</li></ul>`],
+    ],
+    trick: 'Le chapeau ^ n\'apparaît qu\'avec <b>nous</b> et <b>vous</b> : fûmes, fûtes, eûmes, eûtes 🎩. Jamais avec ils !',
+    q: [
+      C('Le roi ___ très en colère.', ['fut', 'fu', 'fût', 'fit'], 'Être → il fut.'),
+      C('La princesse ___ une idée.', ['eut', 'eu', 'eût', 'ut'], 'Avoir → elle eut (avec t).'),
+      C('Nous ___ très surpris.', ['fûmes', 'fumes', 'fûtes', 'furent'], 'Être → nous fûmes.'),
+      C('Vous ___ de la chance.', ['eûtes', 'eutes', 'eûmes', 'eurent'], 'Avoir → vous eûtes.'),
+      C('Les chevaliers ___ courageux.', ['furent', 'fûrent', 'fusent', 'firent'], 'Être → ils furent, sans chapeau.'),
+      C('Les enfants ___ peur.', ['eurent', 'eûrent', 'eusent', 'urent'], 'Avoir → ils eurent.'),
+      C('Je ___ le premier à arriver.', ['fus', 'fut', 'fû', 'fis'], 'Être → je fus.'),
+      C('Tu ___ froid dans la forêt.', ['eus', 'eu', 'eut', 'us'], 'Avoir → tu eus.'),
+      E('Le dragon [eu|eut] faim et il [fu|fut] très méchant.', 'il eut ; il fut.'),
+      E('Les nains [fûrent|furent] contents et [eûrent|eurent] une fête.', 'ils furent, ils eurent : pas de chapeau.'),
+      S('Être ou avoir ?', ['être', 'avoir'], [['il fut', 0], ['il eut', 1], ['nous fûmes', 0], ['nous eûmes', 1], ['ils furent', 0], ['ils eurent', 1]], 'f… = être ; eu… = avoir.'),
+      M('Relie le sujet au verbe être', [['je', 'fus'], ['il', 'fut'], ['nous', 'fûmes'], ['vous', 'fûtes'], ['ils', 'furent']], 'fus, fus, fut, fûmes, fûtes, furent.'),
+    ],
+  });
+
+  /* 12 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-venir-tenir', order: 810, emoji: '🏰', color: '#9f1239',
+    title: 'Venir, tenir et leur famille', sub: 'il vint, il tint',
+    intro: '<b>Venir</b>, <b>tenir</b> et toute leur famille (devenir, revenir, parvenir, retenir, obtenir…) ont une voyelle spéciale : <b>in</b> !',
+    cards: [
+      ['📋', 'Venir', `<div class="table-wrap"><table><tr><td>je v<span class="hl">ins</span></td><td>nous v<span class="hl">înmes</span></td></tr><tr><td>tu v<span class="hl">ins</span></td><td>vous v<span class="hl">întes</span></td></tr><tr><td>il v<span class="hl">int</span></td><td>ils v<span class="hl">inrent</span></td></tr></table></div>`],
+      ['🪤', 'Le piège du manuel', `<ul><li class="ko-ex">je parvenis</li><li class="ok-ex">je parvins</li><li class="ko-ex">il venit, il vena</li><li class="ok-ex">il vint</li></ul>`],
+    ],
+    trick: 'La famille <b>V-in</b> et <b>T-in</b> 🍇 : on garde juste le début et on ajoute « in » : v<b>in</b>t, t<b>in</b>t, dev<b>in</b>t, obt<b>in</b>t.',
+    q: [
+      C('Le messager ___ au château.', ['vint', 'venit', 'vena', 'vinta'], 'Venir → il vint.'),
+      C('Je ___ au sommet.', ['parvins', 'parvenis', 'parvenai', 'parvint'], 'Parvenir → je parvins (piège du manuel !).'),
+      C('La grenouille ___ un prince.', ['devint', 'devenit', 'devena', 'devinta'], 'Devenir → elle devint.'),
+      C('Il ___ la corde très fort.', ['tint', 'tenit', 'tena', 'tinte'], 'Tenir → il tint.'),
+      C('Les oiseaux ___ au printemps.', ['revinrent', 'revenirent', 'revinèrent', 'revenèrent'], 'Revenir → ils revinrent.'),
+      C('Nous ___ la victoire.', ['obtînmes', 'obtenîmes', 'obtinmes', 'obtenâmes'], 'Obtenir → nous obtînmes.'),
+      C('Vous ___ vite.', ['vîntes', 'venîtes', 'vintes', 'venâtes'], 'Venir → vous vîntes.'),
+      C('Tu ___ ta promesse.', ['tins', 'tenis', 'tenas', 'tint'], 'Tenir → tu tins.'),
+      E('Le prince [revenit|revint] et [devena|devint] roi.', 'revint ; devint.'),
+      E('Les voleurs [vinèrent|vinrent] mais nous [tenîmes|tînmes] bon.', 'ils vinrent ; nous tînmes.'),
+      S('Quelle terminaison ?', ['-ins', '-int', '-inrent'], [['je v___', 0], ['il v___', 1], ['ils v___', 2], ['tu t___', 0], ['elle t___', 1], ['elles t___', 2]], 'je/tu -ins, il -int, ils -inrent.', ['ins', 'int', 'inrent']),
+      M('Relie l\'infinitif au passé simple', [['venir', 'il vint'], ['tenir', 'il tint'], ['devenir', 'il devint'], ['obtenir', 'il obtint'], ['retenir', 'il retint']], 'Toute la famille en « in ».'),
+    ],
+  });
+
+  /* 13 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-quelle-voyelle', order: 820, emoji: '🔤', color: '#0369a1',
+    title: 'a, i, u ou in ?', sub: 'trouver la bonne voyelle',
+    intro: 'Le secret du passé simple : chaque verbe a sa <b>voyelle</b>. Trouve-la, et le reste suit tout seul !',
+    cards: [
+      ['📋', 'Le tableau du manuel', TABLE],
+      ['🧭', 'Comment trouver ?', `<ul><li>verbe en <b>-er</b> (et aller) → <b>a</b></li><li>2e groupe (finir) → <b>i</b></li><li>3e groupe → <b>i</b> ou <b>u</b> (le participe en u aide : lu → lut)</li><li>venir, tenir → <b>in</b></li></ul>`],
+    ],
+    trick: 'Quatre portes dans la forêt 🚪 : la porte <b>A</b> (1er groupe), la porte <b>I</b> (2e et des 3e), la porte <b>U</b> (des 3e), la porte <b>IN</b> (venir, tenir).',
+    q: [
+      S('Quelle voyelle ?', ['a', 'i', 'u'], [['chanter', 0], ['finir', 1], ['courir', 2], ['aller', 0], ['prendre', 1], ['lire', 2], ['sauter', 0], ['boire', 2]], 'Verbes en -er → a ; finir, prendre → i ; courir, lire, boire → u.'),
+      S('Quelle voyelle ?', ['i', 'u', 'in'], [['faire', 0], ['savoir', 1], ['venir', 2], ['dire', 0], ['croire', 1], ['tenir', 2], ['voir', 0]], 'faire, dire, voir → i ; savoir, croire → u ; venir, tenir → in.'),
+      C('Le pirate ___ son sabre.', ['leva', 'levit', 'levut', 'levint'], 'Lever (-er) → a.'),
+      C('Le pirate ___ son trésor.', ['enfouit', 'enfoua', 'enfout', 'enfouut'], 'Enfouir (2e groupe) → i.'),
+      C('Le pirate ___ un message dans une bouteille.', ['reçut', 'reçit', 'reçeva', 'recevint'], 'Recevoir → u.'),
+      C('Le pirate ___ sur son bateau.', ['revint', 'revenit', 'revenut', 'revena'], 'Revenir → in.'),
+      C('La sirène ___ une chanson.', ['chanta', 'chantit', 'chantut', 'chantint'], 'Chanter → a.'),
+      C('La sirène ___ sous l\'eau.', ['disparut', 'disparit', 'dispara', 'disparint'], 'Disparaître → u.'),
+      C('La sirène ___ le marin.', ['vit', 'vut', 'voya', 'vint'], 'Voir → i : elle vit.'),
+      M('Relie le verbe à sa voyelle', [['il marcha', 'voyelle a'], ['il bondit', 'voyelle i'], ['il courut', 'voyelle u'], ['il vint', 'voyelle in']], 'Les quatre portes du passé simple.'),
+      E('Le chat [sautit|sauta] sur la table et [prena|prit] le poisson.', 'Sauter → a ; prendre → i.'),
+      P('Quel verbe a un passé simple en « u » ?', ['vouloir', 'partir', 'jouer', 'dire'], 'Vouloir → il voulut.'),
+    ],
+  });
+
+  /* 14 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-il-a-ou-it', order: 830, emoji: '🍁', color: '#c2410c',
+    title: 'Il chanta, il finit, il courut', sub: 'la 3e personne du singulier',
+    intro: 'La 3e personne du singulier est la plus utilisée dans les contes. Mais elle a un piège : <b>avec ou sans t ?</b>',
+    cards: [
+      ['🎯', 'La règle', `<div class="big-rule">il chant<span class="hl">a</span> (pas de t) · il fin<span class="hl">it</span> · il cour<span class="hl">ut</span> · il v<span class="hl">int</span></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">il chantat</li><li class="ko-ex">il finis</li><li class="ko-ex">il courus</li><li class="ok-ex">il chanta, il finit, il courut</li></ul>`],
+    ],
+    trick: 'Avec <b>a</b>, pas de t : il chant<b>a</b> 🅰️. Avec <b>i</b>, <b>u</b> ou <b>in</b>, toujours un <b>t</b> : il fin<b>it</b>, il cour<b>ut</b>, il v<b>int</b>.',
+    q: [
+      C('L\'écureuil ___ dans l\'arbre.', ['grimpa', 'grimpat', 'grimpas', 'grimpit'], 'Verbe en -er → -a sans t.'),
+      C('Le hérisson ___ en boule.', ['se roula', 'se roulat', 'se roulas', 'se roulit'], 'Rouler → -a.'),
+      C('La biche ___ à toute vitesse.', ['s\'enfuit', 's\'enfuis', 's\'enfuya', 's\'enfuyit'], 'S\'enfuir → elle s\'enfuit.'),
+      C('Le bûcheron ___ son chemin.', ['perdit', 'perdis', 'perda', 'perdut'], 'Perdre → il perdit.'),
+      C('Le bûcheron ___ sa hache.', ['saisit', 'saisis', 'saisa', 'saisut'], 'Saisir → il saisit.'),
+      C('Le corbeau ___ son fromage.', ['laissa', 'laissat', 'laissit', 'laissas'], 'Laisser → il laissa.'),
+      C('Le renard ___ le fromage.', ['prit', 'pris', 'prena', 'prenit'], 'Prendre → il prit, avec t.'),
+      C('L\'ours ___ dans sa caverne.', ['dormit', 'dormis', 'dorma', 'dormut'], 'Dormir → il dormit.'),
+      E('L\'âne [brayat|braya] et le coq [chantat|chanta].', 'Verbes en -er : -a sans t.'),
+      E('Le loup [courus|courut] et il [rugis|rugit].', '3e personne : -ut, -it.'),
+      S('Quelle terminaison ?', ['-a', '-it', '-ut'], [['il dans___', 0], ['il fin___', 1], ['il cour___', 2], ['il pens___', 0], ['il réfléch___', 1], ['il l___ (lire)', 2]], 'Verbes en -er → -a sans t ; les autres → -it ou -ut.', ['a', 'it', 'ut']),
+      P('Laquelle est correcte ?', ['il marcha', 'il marchat', 'il marchit', 'il marchas'], 'Verbe en -er → il marcha.'),
+    ],
+  });
+
+  /* 15 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-ils', order: 840, emoji: '🐻', color: '#92400e',
+    title: 'Ils chantèrent, ils finirent…', sub: 'la 3e personne du pluriel',
+    intro: 'Avec <b>ils</b> et <b>elles</b>, quatre terminaisons possibles : <b>-èrent, -irent, -urent, -inrent</b>. Toutes finissent par <b>-rent</b> !',
+    cards: [
+      ['📋', 'Les quatre familles', `<div class="table-wrap"><table><tr><td>ils chant<span class="hl">èrent</span></td><td>ils fin<span class="hl">irent</span></td></tr><tr><td>ils cour<span class="hl">urent</span></td><td>ils v<span class="hl">inrent</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">ils chantairent, ils chantérent</li><li class="ko-ex">ils finissèrent, ils finèrent</li><li class="ko-ex">ils courèrent</li><li class="ok-ex">ils chantèrent, ils finirent, ils coururent</li></ul>`],
+    ],
+    trick: 'Repars toujours de la voyelle du verbe 🔤 + <b>rent</b> : a → <b>èrent</b>, i → <b>irent</b>, u → <b>urent</b>, in → <b>inrent</b>.',
+    q: [
+      C('Les ours ___ dans la rivière.', ['pêchèrent', 'pêchirent', 'pêchérent', 'pêchairent'], 'Verbe en -er → -èrent.'),
+      C('Les abeilles ___ leurs alvéoles.', ['remplirent', 'remplèrent', 'remplissèrent', 'remplurent'], '2e groupe → -irent.'),
+      C('Les cerfs ___ dans la plaine.', ['coururent', 'courèrent', 'courirent', 'courrurent'], 'Courir → -urent.'),
+      C('Les lutins ___ au village.', ['vinrent', 'venirent', 'venèrent', 'vinèrent'], 'Venir → -inrent.'),
+      C('Les bûcherons ___ un abri.', ['construisirent', 'construisèrent', 'construirent', 'construisurent'], 'Construire → ils construisirent.'),
+      C('Les fées ___ une étoile filante.', ['virent', 'voyèrent', 'vurent', 'voirent'], 'Voir → ils virent.'),
+      C('Les voyageurs ___ de l\'eau fraîche.', ['burent', 'buvèrent', 'boivèrent', 'buvirent'], 'Boire → ils burent.'),
+      C('Les trolls ___ très en colère.', ['furent', 'fûrent', 'fusent', 'étèrent'], 'Être → ils furent.'),
+      E('Les nains [creusairent|creusèrent] et [trouvérent|trouvèrent] de l\'or.', 'Verbes en -er → -èrent (accent grave).'),
+      E('Les chevaux [partèrent|partirent] et [disparaissèrent|disparurent].', 'Partir → partirent ; disparaître → disparurent.'),
+      S('Quelle terminaison pour « ils » ?', ['-èrent', '-irent', '-urent'], [['ils parl___', 0], ['ils sais___', 1], ['ils l___ (lire)', 2], ['ils cri___', 0], ['ils pr___ (prendre)', 1], ['ils voul___', 2]], 'a → èrent ; i → irent ; u → urent.', ['èrent', 'irent', 'urent']),
+      M('Relie l\'infinitif à « ils… »', [['jouer', 'ils jouèrent'], ['bondir', 'ils bondirent'], ['savoir', 'ils surent'], ['tenir', 'ils tinrent'], ['faire', 'ils firent']], 'Voyelle du verbe + rent.'),
+    ],
+  });
+
+  /* 16 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-nous-vous', order: 850, emoji: '🎩', color: '#334155',
+    title: 'Nous et vous : le chapeau', sub: 'âmes, îmes, ûmes, înmes',
+    intro: 'Avec <b>nous</b> et <b>vous</b>, le passé simple met toujours un <b>accent circonflexe</b> sur sa voyelle. Mais lequel ? â, î ou û ?',
+    cards: [
+      ['🎩', 'Le chapeau sur la voyelle', `<div class="table-wrap"><table><tr><th></th><th>nous</th><th>vous</th></tr><tr><td>chanter</td><td>chant<span class="hl">âmes</span></td><td>chant<span class="hl">âtes</span></td></tr><tr><td>finir, faire</td><td>fin<span class="hl">îmes</span>, f<span class="hl">îmes</span></td><td>fin<span class="hl">îtes</span>, f<span class="hl">îtes</span></td></tr><tr><td>courir, vouloir</td><td>cour<span class="hl">ûmes</span>, voul<span class="hl">ûmes</span></td><td>cour<span class="hl">ûtes</span>, voul<span class="hl">ûtes</span></td></tr><tr><td>venir</td><td>v<span class="hl">înmes</span></td><td>v<span class="hl">întes</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges du manuel', `<ul><li class="ok-ex">nous crûmes ✔️</li><li class="ko-ex">vous voulâtes</li><li class="ok-ex">vous voulûtes</li><li class="ko-ex">nous faisâmes</li><li class="ok-ex">nous fîmes</li><li class="ok-ex">nous prîmes ✔️</li></ul>`],
+    ],
+    trick: 'Regarde la 3e personne : il fit → nous f<b>î</b>mes ; il voulut → vous voul<b>û</b>tes ; il chanta → nous chant<b>â</b>mes. Même voyelle, juste un chapeau en plus 🎩.',
+    q: [
+      C('Nous ___ (croire) au miracle.', ['crûmes', 'croyâmes', 'crîmes', 'crumes'], 'Il crut → nous crûmes.'),
+      C('Vous ___ (vouloir) fuir.', ['voulûtes', 'voulâtes', 'voulîtes', 'voulutes'], 'Il voulut → vous voulûtes.'),
+      C('Nous ___ (faire) une cabane.', ['fîmes', 'faisâmes', 'fûmes', 'faisîmes'], 'Il fit → nous fîmes. (fûmes = être !)'),
+      C('Nous ___ (prendre) le bateau.', ['prîmes', 'prenâmes', 'prûmes', 'prenîmes'], 'Il prit → nous prîmes.'),
+      C('Vous ___ (chanter) au bal.', ['chantâtes', 'chantîtes', 'chantûtes', 'chantates'], 'Il chanta → vous chantâtes.'),
+      C('Nous ___ (venir) en courant.', ['vînmes', 'venîmes', 'vînmâmes', 'vinmes'], 'Il vint → nous vînmes.'),
+      C('Vous ___ (lire) la légende.', ['lûtes', 'lîtes', 'lisâtes', 'lutes'], 'Il lut → vous lûtes.'),
+      C('Nous ___ (voir) un ogre.', ['vîmes', 'vûmes', 'voyâmes', 'vimes'], 'Il vit → nous vîmes.'),
+      E('Nous [courâmes|courûmes] et vous [criîtes|criâtes].', 'Courir → u ; crier (-er) → a.'),
+      E('Vous [disâtes|dîtes] merci et nous [partâmes|partîmes].', 'Dire → i ; partir → i.'),
+      S('Quel chapeau ?', ['â', 'î', 'û'], [['nous jou___mes', 0], ['nous dorm___mes', 1], ['nous b___mes (boire)', 2], ['vous all___tes', 0], ['vous d___tes (dire)', 1], ['vous p___tes (pouvoir)', 2]], 'La voyelle de la 3e personne, avec un chapeau.', ['â', 'î', 'û']),
+      S('Correct ou piège ?', ['Correct', 'Piège'], [['nous crûmes', 0], ['vous voulâtes', 1], ['nous prîmes', 0], ['nous faisâmes', 1], ['vous lûtes', 0], ['nous venîmes', 1]], 'Les pièges du manuel : voulûtes, fîmes, vînmes.'),
+    ],
+  });
+
+  /* 17 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-je-ai-ais', order: 860, emoji: '🪶', color: '#be123c',
+    title: 'Je chantai ou je chantais ?', sub: 'passé simple ou imparfait avec je',
+    intro: 'Avec <b>je</b>, le passé simple (<b>-ai</b>) et l\'imparfait (<b>-ais</b>) se ressemblent beaucoup ! Le sens de la phrase t\'aide à choisir.',
+    cards: [
+      ['⚖️', 'Deux temps, une lettre de différence', `<ul><li>Passé simple : je chant<span class="hl">ai</span> <small>(une action précise)</small></li><li>Imparfait : je chant<span class="hl">ais</span> <small>(une habitude, un décor, une action en cours)</small></li></ul>`],
+      ['🔁', 'L\'astuce de il', `<p>Remplace <b>je</b> par <b>il</b> :</p><ul><li>il chant<b>a</b> → je chant<span class="hl">ai</span></li><li>il chant<b>ait</b> → je chant<span class="hl">ais</span></li></ul>`],
+    ],
+    trick: 'Mets la phrase avec <b>il</b> : si tu entends « il chant<b>a</b> », c\'est <b>-ai</b> ; si tu entends « il chant<b>ait</b> », c\'est <b>-ais</b> 🪶.',
+    q: [
+      C('Soudain, je ___ un cri.', ['poussai', 'poussais'], '« Soudain » : action précise → il poussa → je poussai.', 'poussai'),
+      C('Chaque soir, je ___ une histoire.', ['racontais', 'racontai'], 'Habitude → il racontait → je racontais.', 'racontais'),
+      C('Je ___ quand le téléphone sonna.', ['dormais', 'dormis'], 'Action en cours → il dormait → je dormais.', 'dormais'),
+      C('Un matin, je ___ une lettre étrange.', ['trouvai', 'trouvais'], 'Une action précise → il trouva → je trouvai.', 'trouvai'),
+      C('Autrefois, je ___ dans un petit village.', ['vivais', 'vécus'], 'Autrefois, une situation qui dure → imparfait.', 'vivais'),
+      C('Je ___ la porte et j\'entrai.', ['poussai', 'poussais'], 'Une suite d\'actions → passé simple.', 'poussai'),
+      C('Il faisait froid et je ___ de froid.', ['tremblais', 'tremblai'], 'Le décor, ce qui dure → imparfait.', 'tremblais'),
+      C('Tout à coup, je ___ le loup.', ['aperçus', 'apercevais'], '« Tout à coup » → passé simple.', 'aperçus'),
+      E('Je marchai vers la porte et je l\'[ouvrais|ouvris] d\'un coup.', '« D\'un coup » : action précise → j\'ouvris.'),
+      S('-ai ou -ais ?', ['-ai (passé simple)', '-ais (imparfait)'], [['Soudain, je cri___.', 0], ['Tous les jours, je cri___.', 1], ['Un jour, je gagn___.', 0], ['Souvent, je gagn___.', 1], ['Tout à coup, je sursaut___.', 0], ['Autrefois, je jou___ ici.', 1]], 'Action précise → -ai ; habitude → -ais.', ['ai', 'ais']),
+      P('Pour choisir entre « je chantai » et « je chantais », je remplace « je » par…', ['il', 'nous', 'tu'], 'il chanta (passé simple) ou il chantait (imparfait).'),
+      P('Quel mot annonce plutôt le passé simple ?', ['soudain', 'chaque jour', 'autrefois', 'souvent'], 'Soudain = une action précise.'),
+    ],
+  });
+
+  /* 18 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-premier-plan', order: 870, emoji: '🎭', color: '#7c3aed',
+    title: 'Premier plan ou arrière-plan', sub: 'passé simple et imparfait',
+    intro: 'Dans un récit, le <b>passé simple</b> raconte les actions de <b>premier plan</b>, et l\'<b>imparfait</b> peint l\'<b>arrière-plan</b> (décor, actions secondaires, habitudes).',
+    cards: [
+      ['🎭', 'Sur la scène', `<ul><li>Arrière-plan (imparfait) : Il <span class="hl">lisait</span>… <small>(action secondaire, en cours)</small></li><li>Premier plan (passé simple) : …quand il <span class="hl">entendit</span> frapper à la porte. <small>(action importante)</small></li></ul>`],
+      ['🔑', 'Mots-indices', `<p><b>Soudain, tout à coup, un jour, alors, puis</b> → passé simple.<br><b>Chaque jour, souvent, autrefois, d'habitude</b> → imparfait.</p>`],
+    ],
+    trick: 'Au théâtre 🎭 : le <b>décor</b> derrière, c\'est l\'imparfait ; l\'<b>acteur</b> qui bouge devant, c\'est le passé simple.',
+    q: [
+      C('Il ___ quand il entendit frapper à la porte.', ['lisait', 'lut'], 'Action en cours, secondaire → imparfait.', 'lisait'),
+      C('La nuit tombait quand le loup ___.', ['surgit', 'surgissait'], 'L\'action soudaine → passé simple.', 'surgit'),
+      C('Le château ___ immense et sombre.', ['était', 'fut'], 'Description → imparfait.', 'était'),
+      C('Tous les matins, la reine ___ son miroir.', ['interrogeait', 'interrogea'], 'Habitude → imparfait.', 'interrogeait'),
+      C('Un matin, la reine ___ son miroir.', ['interrogea', 'interrogeait'], '« Un matin » : une fois précise → passé simple.', 'interrogea'),
+      C('Les oiseaux chantaient. Tout à coup, l\'orage ___.', ['éclata', 'éclatait'], '« Tout à coup » → passé simple.', 'éclata'),
+      C('Le chevalier ___ son épée et attaqua.', ['dégaina', 'dégainait'], 'Une suite d\'actions → passé simple.', 'dégaina'),
+      C('Il ___ beau ce jour-là.', ['faisait', 'fit'], 'La météo, le décor → imparfait.', 'faisait'),
+      E('La forêt [fut|était] silencieuse quand soudain un hibou [hululait|hulula].', 'Décor → était ; action soudaine → hulula.'),
+      E('Chaque été, nous [allâmes|allions] chez Papi. Un jour, il nous [offrait|offrit] un chiot.', 'Habitude → allions ; « un jour » → offrit.'),
+      S('Premier plan ou arrière-plan ?', ['Passé simple', 'Imparfait'], [['soudain, il cria', 0], ['la lune brillait', 1], ['alors, elle sortit', 0], ['chaque soir, il lisait', 1], ['puis il partit', 0], ['il faisait chaud', 1]], 'Actions → passé simple ; décor, habitudes → imparfait.'),
+      P('Dans « Il lisait quand il entendit frapper », quelle action fait avancer l\'histoire ?', ['il entendit', 'il lisait'], 'L\'action de premier plan est au passé simple.', 'il entendit'),
+    ],
+  });
+
+  /* 19 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-infinitif', order: 880, emoji: '🗝️', color: '#0f766e',
+    title: 'Retrouve l\'infinitif', sub: 'il fut, il vit, il prit…',
+    intro: 'Au passé simple, certains verbes sont <b>méconnaissables</b> ! Sauras-tu retrouver leur infinitif ? C\'est la clé pour les conjuguer.',
+    cards: [
+      ['🕵️', 'Les déguisés', `<div class="table-wrap"><table><tr><td>il fut → <span class="hl">être</span></td><td>il eut → <span class="hl">avoir</span></td></tr><tr><td>il fit → <span class="hl">faire</span></td><td>il vit → <span class="hl">voir</span></td></tr><tr><td>il sut → <span class="hl">savoir</span></td><td>il dut → <span class="hl">devoir</span></td></tr><tr><td>il put → <span class="hl">pouvoir</span></td><td>il vécut → <span class="hl">vivre</span></td></tr><tr><td>il naquit → <span class="hl">naître</span></td><td>il mit → <span class="hl">mettre</span></td></tr></table></div>`],
+      ['⚠️', 'Le piège de « il vit »', `<p>« Il vit » peut être <b>voir</b> au passé simple (il vit un loup) ou <b>vivre</b> au présent (il vit à Paris) !</p>`],
+    ],
+    trick: 'Mets le verbe avec « <b>il faut</b> » : « il fit » → il faut <b>faire</b> ; « il sut » → il faut <b>savoir</b> 🗝️.',
+    q: [
+      P('« Il fut » vient du verbe…', ['être', 'faire', 'fuir', 'avoir'], 'Être → il fut.'),
+      P('« Il fit » vient du verbe…', ['faire', 'finir', 'être', 'fuir'], 'Faire → il fit.'),
+      P('« Il sut » vient du verbe…', ['savoir', 'sauter', 'suivre', 'être'], 'Savoir → il sut.'),
+      P('« Il dut » vient du verbe…', ['devoir', 'dire', 'donner', 'durer'], 'Devoir → il dut.'),
+      P('« Il vécut » vient du verbe…', ['vivre', 'voir', 'venir', 'vaincre'], 'Vivre → il vécut.'),
+      P('« Il naquit » vient du verbe…', ['naître', 'nager', 'nuire', 'noyer'], 'Naître → il naquit.'),
+      P('« Il put » vient du verbe…', ['pouvoir', 'puer', 'prendre', 'plaire'], 'Pouvoir → il put.'),
+      P('« Il vit un loup. » Le verbe est…', ['voir, au passé simple', 'vivre, au présent'], 'Il vit un loup = il aperçut un loup.', 'voir, au passé simple'),
+      P('« Il vit dans un château. » Le verbe est…', ['vivre, au présent', 'voir, au passé simple'], 'Il vit dans un château = il habite.', 'vivre, au présent'),
+      M('Relie le passé simple à son infinitif', [['il fut', 'être'], ['il eut', 'avoir'], ['il mit', 'mettre'], ['il prit', 'prendre'], ['il vint', 'venir'], ['il crut', 'croire']], 'Ces formes sont à connaître par cœur.'),
+      M('Relie le passé simple à son infinitif', [['il lut', 'lire'], ['il but', 'boire'], ['il plut au roi', 'plaire'], ['il connut', 'connaître'], ['il voulut', 'vouloir']], 'Tous en u !'),
+      S('Quel infinitif ?', ['faire', 'être', 'avoir'], [['nous fîmes', 0], ['nous fûmes', 1], ['nous eûmes', 2], ['ils firent', 0], ['ils furent', 1], ['ils eurent', 2]], 'fîmes/firent → faire ; fûmes/furent → être ; eûmes/eurent → avoir.'),
+    ],
+  });
+
+  /* 20 ----------------------------------------------------------------- */
+  L({
+    id: 'psf-grand-defi', order: 890, emoji: '🏆', color: '#14532d',
+    title: 'Le grand défi de la forêt', sub: 'tout le passé simple',
+    intro: 'Tu as traversé toute la <b>forêt des contes</b> ! Voici l\'épreuve finale, avec tous les pièges du manuel. Prêt ?',
+    cards: [
+      ['📋', 'Les terminaisons', TABLE],
+      ['📖', 'Les valeurs', `<p>À l'écrit, dans les récits : actions <b>délimitées</b>, <b>importantes</b> (elles font avancer l'histoire), de <b>premier plan</b> (par rapport à l'imparfait).</p>`],
+    ],
+    trick: 'Trouve la <b>voyelle</b> (a, i, u, in), pose le <b>chapeau</b> avec nous/vous, et n\'oublie pas : <b>il chanta</b> sans t 🏆.',
+    q: [
+      P('« nous crûmes » : correct ou faux ?', ['Correct', 'Faux'], 'Croire → nous crûmes : correct !', 'Correct'),
+      P('« vous voulâtes » : correct ou faux ?', ['Correct', 'Faux'], 'Faux : vouloir → vous voulûtes.', 'Faux'),
+      P('« nous prîmes » : correct ou faux ?', ['Correct', 'Faux'], 'Prendre → nous prîmes : correct !', 'Correct'),
+      P('« nous faisâmes » : correct ou faux ?', ['Correct', 'Faux'], 'Faux : faire → nous fîmes.', 'Faux'),
+      P('« je parvenis » : correct ou faux ?', ['Correct', 'Faux'], 'Faux : parvenir → je parvins.', 'Faux'),
+      P('« je disa » : correct ou faux ?', ['Correct', 'Faux'], 'Faux : dire → je dis.', 'Faux'),
+      C('Quand je l\'entendis, je me ___ hors de mon lit.', ['précipitai', 'précipitais', 'précipitis', 'précipita'], 'Action soudaine avec je → -ai (il se précipita).'),
+      C('Les chevaliers ___ le dragon.', ['vainquirent', 'vainquèrent', 'vaincurent', 'vainquurent'], 'Vaincre → ils vainquirent. Celui-là, c\'était le boss final !'),
+      E('Le magicien [prena|prit] son chapeau, [disa|dit] une formule et [disparaissa|disparut].', 'prit ; dit ; disparut.'),
+      E('Nous [vinmes|vînmes] au bal et nous [dansames|dansâmes] toute la nuit.', 'vînmes ; dansâmes.'),
+      S('Correct ou piège ?', ['Correct', 'Piège'], [['il chanta', 0], ['il chantat', 1], ['ils finirent', 0], ['ils finissèrent', 1], ['elle eut', 0], ['elle eu', 1], ['ils vinrent', 0], ['ils venirent', 1]], 'Revois la voyelle et la terminaison de chaque verbe.'),
+      M('Relie l\'infinitif au passé simple', [['être', 'ils furent'], ['avoir', 'ils eurent'], ['faire', 'ils firent'], ['venir', 'ils vinrent'], ['aller', 'ils allèrent'], ['voir', 'ils virent']], 'Les six verbes les plus utilisés dans les contes.'),
+    ],
+  });
+})();
+
+</script>
+<script>/* data/exercises/70-grenier-imparfait.js */
+// Monde « Le grenier aux souvenirs » : l'imparfait et ses valeurs, 20 leçons (leçon 49 du manuel).
+// Peu de saisie au clavier : surtout des choix de terminaisons avec pièges.
+(function () {
+  const CHAPTER = 'Le grenier aux souvenirs';
+  // Choix : avec 3-4 options, la bonne réponse est la 1re (les boutons sont mélangés à l'affichage).
+  // Avec 2 options (ordre fixe), on donne la réponse explicitement.
+  const C = (text, options, explain, answer) => ({ type: 'choice', text, options, answer: answer || options[0], explain });
+  const P = (prompt, options, explain, answer) => ({ type: 'choice', prompt, options, answer: answer || options[0], explain });
+  const CP = (prompt, text, options, explain, answer) => ({ type: 'choice', prompt, text, options, answer: answer || options[0], explain });
+  const E = (text, explain) => ({ type: 'errors', text, explain });
+  const S = (prompt, buckets, items, explain, fills) => {
+    const q = { type: 'sort', prompt, buckets, items: items.map(([t, b]) => ({ t, b })), explain };
+    if (fills) q.fills = fills;
+    return q;
+  };
+  const M = (prompt, pairs, explain) => ({ type: 'match', prompt, pairs, explain });
+  const L = (o) => ReviFun.registerExercise({
+    id: o.id, chapter: CHAPTER, order: o.order, title: o.title, subtitle: 'Grenier · ' + o.sub,
+    emoji: o.emoji, color: o.color,
+    sheet: { intro: o.intro, cards: o.cards.map(([emoji, title, html]) => ({ emoji, title, html })), trick: o.trick },
+    questions: o.q,
+  });
+
+  const TERM = `<div class="table-wrap"><table>
+    <tr><td>j'écriv<span class="hl">ais</span></td><td>nous écriv<span class="hl">ions</span></td></tr>
+    <tr><td>tu écriv<span class="hl">ais</span></td><td>vous écriv<span class="hl">iez</span></td></tr>
+    <tr><td>il, elle écriv<span class="hl">ait</span></td><td>ils, elles écriv<span class="hl">aient</span></td></tr>
+  </table></div>`;
+  const FORMATION = `<div class="big-rule">radical de <b>nous</b> au présent + <b>-ais, -ais, -ait, -ions, -iez, -aient</b></div><p>nous <b>écriv</b>ons → j'<span class="hl">écriv</span>ais · nous <b>pli</b>ons → je <span class="hl">pli</span>ais, nous <span class="hl">pli</span>ions</p>`;
+
+  /* 1 ------------------------------------------------------------------ */
+  L({
+    id: 'img-valeurs', order: 900, emoji: '🧸', color: '#9d174d',
+    title: 'À quoi sert l\'imparfait ?', sub: 'les quatre valeurs',
+    intro: 'Bienvenue dans le <b>grenier aux souvenirs</b> ! « Quand j\'<b>étais</b> petit, j\'<b>allais</b> souvent chez mes grands-parents. » L\'imparfait, c\'est le temps des souvenirs, des décors et des habitudes.',
+    cards: [
+      ['🖼️', 'Les valeurs de l\'imparfait', `<ul><li>dans les <b>descriptions</b> : Il <span class="hl">faisait</span> beau.</li><li>pour un <b>fait en train de se dérouler</b> : Nous <span class="hl">étions</span> à table.</li><li>pour une <b>habitude passée</b> : Nous <span class="hl">jouions</span> aux cartes tous les jours.</li><li>pour une <b>action secondaire</b>, par rapport à une action au passé simple : Il <span class="hl">lisait</span> quand on arriva.</li></ul>`],
+    ],
+    trick: 'L\'imparfait, c\'est une <b>vieille photo</b> 📷 : on voit le décor, ce qui était en train de se passer, ce qu\'on faisait d\'habitude… mais rien ne bouge vraiment.',
+    q: [
+      P('« Il faisait beau. » Quelle est la valeur de l\'imparfait ?', ['une description', 'une habitude', 'une action soudaine'], 'Le temps qu\'il fait = le décor, une description.'),
+      P('« Nous jouions aux cartes tous les jours. » Quelle est la valeur ?', ['une habitude passée', 'une description', 'une action qui fait avancer l\'histoire'], '« Tous les jours » → habitude.'),
+      P('« Nous étions à table. » Quelle est la valeur ?', ['un fait en train de se dérouler', 'une habitude', 'une action terminée'], 'On était en train de manger.'),
+      P('« Il lisait quand on arriva. » Quelle action est secondaire ?', ['il lisait', 'on arriva'], 'L\'action secondaire, en arrière-plan, est à l\'imparfait.', 'il lisait'),
+      P('« Quand j\'étais petit, j\'allais souvent chez mes grands-parents. » « J\'allais » exprime…', ['une habitude passée', 'une description', 'une action soudaine'], '« Souvent » → habitude.'),
+      P('Quel temps raconte les actions de premier plan, face à l\'imparfait ?', ['le passé simple', 'le présent', 'le futur'], 'Imparfait = arrière-plan ; passé simple = premier plan.'),
+      M('Relie chaque phrase à sa valeur', [['La maison était grande et vieille.', 'description'], ['Chaque été, nous allions à la mer.', 'habitude'], ['Je dormais quand l\'orage éclata.', 'action secondaire'], ['Les enfants étaient en train de jouer.', 'fait en cours']], 'Les quatre valeurs de l\'imparfait.'),
+      S('Quelle valeur ?', ['Description', 'Habitude'], [['Le ciel était gris.', 0], ['Tous les soirs, il lisait.', 1], ['Mamie avait les yeux bleus.', 0], ['Le dimanche, nous allions au parc.', 1], ['La forêt semblait immense.', 0], ['Souvent, je rêvais de dragons.', 1]], 'Ce à quoi ressemblait quelque chose → description ; ce qui se répétait → habitude.'),
+      C('Quand j\'étais petit, je ___ peur du noir.', ['avais', 'eus', 'ai eu', 'aurai'], 'Une situation qui durait → imparfait.'),
+      C('Le soleil ___ et les oiseaux chantaient.', ['brillait', 'brilla', 'a brillé', 'brille'], 'Une description → imparfait.'),
+      C('Il ___ ses devoirs quand le téléphone sonna.', ['faisait', 'fit', 'a fait', 'fera'], 'Action en cours, interrompue → imparfait.'),
+      P('Vrai ou faux : « L\'imparfait sert à raconter une action soudaine. »', ['Vrai', 'Faux'], 'Faux : une action soudaine, c\'est le passé simple (ou le passé composé).', 'Faux'),
+    ],
+  });
+
+  /* 2 ------------------------------------------------------------------ */
+  L({
+    id: 'img-terminaisons', order: 910, emoji: '📦', color: '#be185d',
+    title: 'Les terminaisons', sub: '-ais, -ais, -ait, -ions, -iez, -aient',
+    intro: 'Bonne nouvelle : <b>tous les verbes</b> ont les <b>mêmes terminaisons</b> à l\'imparfait. Aucune exception ! Il suffit de les connaître par cœur.',
+    cards: [
+      ['📋', 'Les terminaisons', TERM],
+      ['🧩', 'Les mêmes pour tous', `<p>chant<b>ais</b>, finiss<b>ais</b>, pren<b>ais</b>, ét<b>ais</b>, av<b>ais</b>… Tous les groupes, tous les verbes !</p>`],
+    ],
+    trick: 'Trois sons pour six terminaisons : <b>[è]</b> pour je, tu, il, ils (ais, ais, ait, aient) ; <b>[ion]</b> pour nous ; <b>[ié]</b> pour vous 🎶.',
+    q: [
+      C('Je ___ (jouer) dehors.', ['jouais', 'jouait', 'jouai', 'jouaient'], 'Je → -ais.'),
+      C('Tu ___ (rêver) en classe.', ['rêvais', 'rêvait', 'rêvai', 'rêvé'], 'Tu → -ais.'),
+      C('Le chat ___ (ronronner).', ['ronronnait', 'ronronnais', 'ronronnaient', 'ronronné'], 'Il → -ait.'),
+      C('Avant, nous ___ (parler) fort.', ['parlions', 'parlons', 'parlaient', 'parlâmes'], 'Nous → -ions.'),
+      C('Autrefois, vous ___ (danser) bien.', ['dansiez', 'dansez', 'dansier', 'dansaient'], 'Vous → -iez.'),
+      C('Ils ___ (chanter) faux.', ['chantaient', 'chantait', 'chantais', 'chantaients'], 'Ils → -aient.'),
+      S('Quelle terminaison ?', ['-ais', '-ait', '-aient'], [['je march___', 0], ['il march___', 1], ['ils march___', 2], ['tu cour___', 0], ['elle cour___', 1], ['elles cour___', 2]], 'je, tu → -ais ; il → -ait ; ils → -aient.', ['ais', 'ait', 'aient']),
+      S('Quelle terminaison ?', ['-ions', '-iez'], [['nous chant___', 0], ['vous chant___', 1], ['nous lis___', 0], ['vous lis___', 1], ['nous dorm___', 0], ['vous dorm___', 1]], 'nous → -ions ; vous → -iez.', ['ions', 'iez']),
+      M('Relie le sujet à sa terminaison', [['je', '-ais'], ['il', '-ait'], ['nous', '-ions'], ['vous', '-iez'], ['ils', '-aient']], 'ais, ais, ait, ions, iez, aient.'),
+      E('Les chiens [aboyait|aboyaient] et le bébé [pleurais|pleurait].', 'ils → -aient ; il → -ait.'),
+      E('Nous [regardons|regardions] la télé et vous [dormez|dormiez] déjà.', 'Imparfait : nous -ions, vous -iez.'),
+      P('Les terminaisons de l\'imparfait sont…', ['les mêmes pour tous les verbes', 'différentes pour chaque groupe', 'différentes pour être et avoir'], 'Tous les verbes ont les mêmes terminaisons.'),
+    ],
+  });
+
+  /* 3 ------------------------------------------------------------------ */
+  L({
+    id: 'img-je-tu', order: 920, emoji: '📮', color: '#c026d3',
+    title: 'Je et tu : -ais', sub: 'je jouais, tu jouais',
+    intro: 'Avec <b>je</b> et <b>tu</b>, l\'imparfait se termine toujours par <b>-ais</b>. Le piège ? Il s\'entend exactement comme <b>-ait</b>, <b>-ai</b> ou <b>-é</b> !',
+    cards: [
+      ['🎯', 'La règle', `<div class="big-rule">je … <span class="hl">ais</span> · tu … <span class="hl">ais</span></div><ul><li class="ok-ex">je jou<span class="hl">ais</span>, tu jou<span class="hl">ais</span></li><li class="ko-ex">je jouait, tu jouait</li></ul>`],
+      ['🪤', 'Les sosies', `<p>je jou<b>ai</b> (passé simple), j'ai jou<b>é</b> (passé composé), il jou<b>ait</b> (imparfait, 3e personne) : même son, autre sens !</p>`],
+    ],
+    trick: 'Je et tu finissent par <b>s</b>, comme d\'habitude en conjugaison : je chantai<b>s</b>, tu chantai<b>s</b> ✉️.',
+    q: [
+      C('Quand j\'étais petit, je ___ des cabanes.', ['construisais', 'construisait', 'construisai', 'construisé'], 'Je → -ais.'),
+      C('Tu ___ toujours en retard.', ['arrivais', 'arrivait', 'arrivai', 'arrivé'], 'Tu → -ais.'),
+      C('Autrefois, je ___ mes ongles.', ['rongeais', 'rongeait', 'rongais', 'rongé'], 'Je → -ais (et e après g).'),
+      C('Tu ___ beaucoup à ton chat.', ['parlais', 'parlait', 'parlai', 'parlé'], 'Tu → -ais.'),
+      C('Je ___ souvent à la piscine.', ['nageais', 'nageait', 'nagais', 'nageai'], 'Je → -ais.'),
+      C('Tu ___ des BD tous les soirs.', ['lisais', 'lisait', 'lisai', 'lisé'], 'Tu → -ais.'),
+      C('Je ___ quand tu as appelé.', ['dormais', 'dormait', 'dormai', 'dormé'], 'Action en cours, avec je → -ais.'),
+      C('Quand tu ___ petit, tu avais un lapin.', ['étais', 'était', 'étai', 'été'], 'Tu → étais.'),
+      E('Je [mangeait|mangeais] une pomme et tu [regardait|regardais] la pluie.', 'je, tu → -ais.'),
+      E('Quand j\'[étai|étais] en CP, je [savait|savais] déjà lire.', 'Je → étais, savais.'),
+      S('-ais ou -ait ?', ['-ais', '-ait'], [['je ri___', 0], ['il ri___', 1], ['tu cri___', 0], ['on cri___', 1], ['je pens___', 0], ['Léa pens___', 1]], 'je, tu → -ais ; il, elle, on → -ait.', ['ais', 'ait']),
+      P('Avec « je », l\'imparfait se termine par…', ['-ais', '-ait', '-ai', '-é'], 'je chantais, je finissais, j\'étais.'),
+    ],
+  });
+
+  /* 4 ------------------------------------------------------------------ */
+  L({
+    id: 'img-il-ait', order: 930, emoji: '🕰️', color: '#a21caf',
+    title: 'Il, elle, on : -ait', sub: 'il jouait, elle riait',
+    intro: 'À la 3e personne du singulier (il, elle, on, le chat, Léa…), l\'imparfait se termine par <b>-ait</b>. Ne le confonds pas avec l\'infinitif <b>-er</b> ou le participe <b>-é</b> !',
+    cards: [
+      ['🎯', 'La règle', `<div class="big-rule">il, elle, on … <span class="hl">ait</span></div><ul><li class="ok-ex">Le chat dorm<span class="hl">ait</span>.</li><li class="ko-ex">Le chat dormais.</li></ul>`],
+      ['🔁', 'Le test de « vendre »', `<ul><li>Il <b>vendait</b> → il chant<span class="hl">ait</span> (imparfait)</li><li>Il a <b>vendu</b> → il a chant<span class="hl">é</span> (participe)</li><li>Il va <b>vendre</b> → il va chant<span class="hl">er</span> (infinitif)</li></ul>`],
+    ],
+    trick: 'Remplace le verbe par <b>vendre</b> : si tu dis « il <b>vendait</b> », écris <b>-ait</b> 🕰️.',
+    q: [
+      C('La pendule ___ minuit.', ['sonnait', 'sonnais', 'sonné', 'sonner'], 'La pendule (il) → -ait.'),
+      C('Mon grand-père ___ une moustache.', ['portait', 'portais', 'porté', 'porter'], 'Il → -ait.'),
+      C('On ___ aux billes dans la cour.', ['jouait', 'jouais', 'joué', 'jouaient'], 'On → -ait.'),
+      C('La neige ___ doucement.', ['tombait', 'tombais', 'tombé', 'tombaient'], 'Elle → -ait.'),
+      C('Le vieux chat ___ près du feu.', ['sommeillait', 'sommeillais', 'sommeillé', 'sommeiller'], 'Il → -ait.'),
+      C('Il ___ toujours le dernier.', ['arrivait', 'arrivais', 'arrivé', 'arriver'], 'Il → -ait.'),
+      C('Elle allait ___ son vélo.', ['réparer', 'réparait', 'réparé', 'réparais'], 'Piège ! Après « allait » : infinitif (aller vendre).'),
+      C('Ma tante ___ dans une ferme.', ['habitait', 'habitais', 'habité', 'habiter'], 'Elle → -ait (elle vendait).'),
+      E('Le chien [aboyais|aboyait] et la vache [meuglé|meuglait].', 'il, elle → -ait.'),
+      E('Mon frère [jouer|jouait] dehors et ma sœur [lisais|lisait].', 'il, elle → -ait.'),
+      S('-ait, -é ou -er ?', ['-ait', '-é', '-er'], [['Il chant___ souvent.', 0], ['Il a chant___.', 1], ['Il veut chant___.', 2], ['Elle dans___ bien.', 0], ['Elle a dans___.', 1], ['Elle va dans___.', 2]], 'vendait → -ait ; vendu → -é ; vendre → -er.', ['ait', 'é', 'er']),
+      P('Pour vérifier qu\'il faut écrire « -ait », je remplace par…', ['vendait', 'vendu', 'vendre'], 'Si « il vendait » marche → -ait.'),
+    ],
+  });
+
+  /* 5 ------------------------------------------------------------------ */
+  L({
+    id: 'img-ils-aient', order: 940, emoji: '🎠', color: '#86198f',
+    title: 'Ils, elles : -aient', sub: 'ils jouaient',
+    intro: 'Avec <b>ils</b> et <b>elles</b>, l\'imparfait se termine par <b>-aient</b>. On l\'entend comme « -ait », mais il y a un petit train de lettres muettes : <b>e-n-t</b> !',
+    cards: [
+      ['🎯', 'La règle', `<div class="big-rule">ils, elles … <span class="hl">aient</span></div><ul><li class="ok-ex">Les enfants jou<span class="hl">aient</span>.</li><li class="ko-ex">Les enfants jouait.</li><li class="ko-ex">Les enfants jouaies.</li></ul>`],
+      ['🔎', 'Trouver le sujet', `<p>Le sujet peut être loin ou après le verbe : « Dans le jardin <b>jouaient</b> mes cousins. » → mes cousins = ils.</p>`],
+    ],
+    trick: '<b>-ait</b> + <b>ent</b> du pluriel = <b>-aient</b> 🚂. Le « ent » est le wagon du pluriel des verbes.',
+    q: [
+      C('Les enfants ___ dans la neige.', ['jouaient', 'jouait', 'jouais', 'jouaies'], 'Ils → -aient.'),
+      C('Mes parents ___ un vieux camion.', ['avaient', 'avait', 'avais', 'avaiens'], 'Ils → avaient.'),
+      C('Les étoiles ___ dans le ciel.', ['brillaient', 'brillait', 'brillais', 'brillé'], 'Elles → -aient.'),
+      C('Les vaches ___ dans le pré.', ['broutaient', 'broutait', 'broutaies', 'broutais'], 'Elles → -aient.'),
+      C('Ils ___ toujours en vacances à la mer.', ['partaient', 'partait', 'partais', 'partient'], 'Ils → -aient.'),
+      C('Dans la cour ___ les élèves.', ['criaient', 'criait', 'criais', 'crié'], 'Sujet inversé : les élèves → -aient.'),
+      C('Mes cousines ___ des châteaux de sable.', ['faisaient', 'faisait', 'faisais', 'fesaient'], 'Elles → faisaient.'),
+      C('Les chats du voisin ___ sur le mur.', ['dormaient', 'dormait', 'dormais', 'dormaies'], 'Sujet : les chats → -aient.'),
+      E('Les oiseaux [chantait|chantaient] et les abeilles [butinait|butinaient].', 'ils, elles → -aient.'),
+      E('Mon chien et mon chat [dormait|dormaient] ensemble.', 'Deux sujets = ils → -aient.'),
+      S('-ait ou -aient ?', ['-ait', '-aient'], [['Le loup hurl___.', 0], ['Les loups hurl___.', 1], ['Ma sœur chant___.', 0], ['Mes sœurs chant___.', 1], ['Le vent souffl___.', 0], ['Léo et Max cour___.', 1]], 'Un seul → -ait ; plusieurs → -aient.', ['ait', 'aient']),
+      P('Avec « ils », l\'imparfait se termine par…', ['-aient', '-ait', '-ent', '-aies'], 'ils chantaient.'),
+    ],
+  });
+
+  /* 6 ------------------------------------------------------------------ */
+  L({
+    id: 'img-nous-vous', order: 950, emoji: '🎞️', color: '#7e22ce',
+    title: 'Nous et vous : -ions, -iez', sub: 'nous jouions, vous jouiez',
+    intro: 'Avec <b>nous</b> et <b>vous</b>, l\'imparfait ajoute un petit <b>i</b> : <b>-ions</b> et <b>-iez</b>. C\'est lui qui fait la différence avec le présent !',
+    cards: [
+      ['⚖️', 'Présent ou imparfait ?', `<div class="table-wrap"><table><tr><th>présent</th><th>imparfait</th></tr><tr><td>nous jou<b>ons</b></td><td>nous jou<span class="hl">ions</span></td></tr><tr><td>vous jou<b>ez</b></td><td>vous jou<span class="hl">iez</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">vous jouier, vous jouiés</li><li class="ok-ex">vous jouiez</li><li class="ko-ex">nous jouiont</li><li class="ok-ex">nous jouions</li></ul>`],
+    ],
+    trick: 'Le petit <b>i</b> est la marque secrète de l\'imparfait avec nous et vous 🔍 : nous jou<b>i</b>ons, vous jou<b>i</b>ez.',
+    q: [
+      C('Autrefois, nous ___ à la campagne.', ['habitions', 'habitons', 'habitiont', 'habitaient'], 'Nous → -ions.'),
+      C('À l\'époque, vous ___ toujours en avance.', ['arriviez', 'arrivez', 'arrivier', 'arriviés'], 'Vous → -iez.'),
+      C('Chaque soir, nous ___ aux cartes.', ['jouions', 'jouons', 'jouiont', 'jouaient'], '« Chaque soir » dans le passé → imparfait : -ions.'),
+      C('Quand vous ___ petits, vous aimiez les dinosaures.', ['étiez', 'êtes', 'étier', 'étaient'], 'Vous → étiez.'),
+      C('Nous ___ un chien qui s\'appelait Rex.', ['avions', 'avons', 'aviont', 'avaient'], 'Nous → avions.'),
+      C('Vous ___ beaucoup à l\'époque.', ['lisiez', 'lisez', 'lisier', 'lisaient'], 'Vous → -iez.'),
+      C('Autrefois, nous ___ des cerfs-volants.', ['fabriquions', 'fabriquons', 'fabriquiont', 'fabriquaient'], 'Nous → -ions.'),
+      C('Vous ___ quand je suis arrivé.', ['dormiez', 'dormez', 'dormier', 'dormaient'], 'Action en cours dans le passé → imparfait.'),
+      E('L\'été dernier, nous [allons|allions] à la plage et vous veniez avec nous.', 'Dans le passé → imparfait : nous allions.'),
+      E('Vous [chantier|chantiez] et nous [dansiont|dansions].', 'vous -iez ; nous -ions.'),
+      S('Présent ou imparfait ?', ['Présent', 'Imparfait'], [['nous marchons', 0], ['nous marchions', 1], ['vous rêvez', 0], ['vous rêviez', 1], ['nous lisons', 0], ['nous lisions', 1]], 'Le petit i de l\'imparfait : -ions, -iez.'),
+      P('Qu\'est-ce qui distingue « nous jouions » de « nous jouons » ?', ['la lettre i', 'la lettre s', 'l\'accent'], 'Imparfait : jou-i-ons.'),
+    ],
+  });
+
+  /* 7 ------------------------------------------------------------------ */
+  L({
+    id: 'img-radical', order: 960, emoji: '🔑', color: '#6d28d9',
+    title: 'Le radical de « nous »', sub: 'nous écrivons → j\'écrivais',
+    intro: 'Le grand secret de l\'imparfait : on prend le <b>radical</b> de la 1re personne du pluriel au <b>présent</b> (nous…) et on ajoute les terminaisons. Ça marche pour presque tous les verbes !',
+    cards: [
+      ['🔑', 'La formation', FORMATION],
+      ['📋', 'Exemples', `<div class="table-wrap"><table><tr><th>présent</th><th>imparfait</th></tr><tr><td>nous <b>finiss</b>ons</td><td>je <span class="hl">finiss</span>ais</td></tr><tr><td>nous <b>buv</b>ons</td><td>je <span class="hl">buv</span>ais</td></tr><tr><td>nous <b>fais</b>ons</td><td>je <span class="hl">fais</span>ais</td></tr><tr><td>nous <b>pren</b>ons</td><td>je <span class="hl">pren</span>ais</td></tr></table></div><p>⚠️ Seul <b>être</b> ne suit pas la règle : nous sommes → j'<b>étais</b>.</p>`],
+    ],
+    trick: 'Dis « <b>nous …ons</b> » au présent, enlève le « ons » : voilà ta <b>clé</b> 🔑 ! nous buv|ons → je buv|ais.',
+    q: [
+      P('Quel est le radical de l\'imparfait de « boire » ?', ['buv- (nous buvons)', 'boi- (je bois)', 'bu- (j\'ai bu)'], 'Nous buvons → je buvais.'),
+      P('Quel est le radical de l\'imparfait de « écrire » ?', ['écriv- (nous écrivons)', 'écri- (j\'écris)', 'écrit- (écrit)'], 'Nous écrivons → j\'écrivais.'),
+      P('Quel est le radical de l\'imparfait de « finir » ?', ['finiss- (nous finissons)', 'fin- (finir)', 'fini- (fini)'], 'Nous finissons → je finissais.'),
+      P('Quel verbe ne suit pas la règle du radical de « nous » ?', ['être', 'avoir', 'aller', 'faire'], 'Nous sommes → j\'étais : exception !'),
+      CP('À l\'imparfait', 'Nous connaissons → je ___', ['connaissais', 'connais', 'connaîtais', 'connus'], 'Radical connaiss- + ais.'),
+      CP('À l\'imparfait', 'Nous prenons → tu ___', ['prenais', 'prendais', 'prennais', 'prenait'], 'Radical pren- + ais.'),
+      CP('À l\'imparfait', 'Nous voyons → il ___', ['voyait', 'voiait', 'voyais', 'voit'], 'Radical voy- + ait.'),
+      CP('À l\'imparfait', 'Nous disons → elles ___', ['disaient', 'diaient', 'disait', 'disèrent'], 'Radical dis- + aient.'),
+      CP('À l\'imparfait', 'Nous mettons → je ___', ['mettais', 'metais', 'mettai', 'mettrais'], 'Radical mett- + ais (deux t).'),
+      CP('À l\'imparfait', 'Nous venons → vous ___', ['veniez', 'veniiez', 'venez', 'viendriez'], 'Radical ven- + iez.'),
+      M('Relie le présent avec nous à l\'imparfait', [['nous lisons', 'je lisais'], ['nous buvons', 'je buvais'], ['nous craignons', 'je craignais'], ['nous peignons', 'je peignais'], ['nous écrivons', 'j\'écrivais']], 'Radical de nous + -ais.'),
+      E('Nous [boivions|buvions] du chocolat et j\'[écrisais|écrivais] des poèmes.', 'nous buvons → buvions ; nous écrivons → écrivais.'),
+    ],
+  });
+
+  /* 8 ------------------------------------------------------------------ */
+  L({
+    id: 'img-1er-groupe', order: 970, emoji: '🎈', color: '#db2777',
+    title: '1er groupe', sub: 'je chantais, nous chantions',
+    intro: 'Les verbes en <b>-er</b> sont les plus nombreux. À l\'imparfait, c\'est tout simple : on enlève <b>-er</b> et on ajoute les terminaisons.',
+    cards: [
+      ['📋', 'Chanter', `<div class="table-wrap"><table><tr><td>je chant<span class="hl">ais</span></td><td>nous chant<span class="hl">ions</span></td></tr><tr><td>tu chant<span class="hl">ais</span></td><td>vous chant<span class="hl">iez</span></td></tr><tr><td>il chant<span class="hl">ait</span></td><td>ils chant<span class="hl">aient</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">je chanterais <small>(c'est le conditionnel !)</small></li><li class="ko-ex">il chanté</li><li class="ok-ex">je chantais, il chantait</li></ul>`],
+    ],
+    trick: 'Pas de <b>r</b> à l\'imparfait ! je chant<b>ais</b>, pas je chant<b>er</b>ais 🎈.',
+    q: [
+      C('Mon cousin ___ (aimer) les dinosaures.', ['aimait', 'aimerait', 'aimé', 'aimais'], 'Il → aimait, sans r.'),
+      C('Petits, nous ___ (sauter) dans les flaques.', ['sautions', 'sauterions', 'sautons', 'sautaient'], 'Nous → -ions.'),
+      C('Je ___ (dessiner) des chats partout.', ['dessinais', 'dessinerais', 'dessinait', 'dessiné'], 'Je → -ais, sans r.'),
+      C('Les filles ___ (bavarder) en classe.', ['bavardaient', 'bavarderaient', 'bavardait', 'bavardé'], 'Elles → -aient.'),
+      C('Tu ___ (grimper) aux arbres.', ['grimpais', 'grimperais', 'grimpait', 'grimpé'], 'Tu → -ais.'),
+      C('Petits, vous ___ (chuchoter) sous la couette.', ['chuchotiez', 'chuchoteriez', 'chuchotez', 'chuchotier'], 'Vous → -iez.'),
+      C('Le vent ___ (souffler) fort.', ['soufflait', 'soufflerait', 'soufflé', 'soufflais'], 'Il → -ait.'),
+      C('Mes parents ___ (travailler) tard.', ['travaillaient', 'travailleraient', 'travaillait', 'travaillé'], 'Ils → -aient.'),
+      E('Je [regarderais|regardais] les nuages et ils [passait|passaient] vite.', 'Imparfait : pas de r ; ils → -aient.'),
+      E('Mon chat [chassé|chassait] les mouches et il les [attrapais|attrapait].', 'il → -ait.'),
+      M('Relie le sujet au verbe', [['je', 'jouais'], ['il', 'jouait'], ['nous', 'jouions'], ['vous', 'jouiez'], ['ils', 'jouaient']], 'Verbe en -er : radical + terminaisons.'),
+      S('Imparfait ou piège ?', ['Imparfait', 'Piège'], [['je marchais', 0], ['je marcherais', 1], ['il parlait', 0], ['il parlé', 1], ['nous rêvions', 0], ['nous rêverions', 1]], 'Pas de r à l\'imparfait.'),
+    ],
+  });
+
+  /* 9 ------------------------------------------------------------------ */
+  L({
+    id: 'img-2e-groupe', order: 980, emoji: '🌻', color: '#ca8a04',
+    title: '2e groupe : le « iss »', sub: 'je finissais, il grandissait',
+    intro: 'Les verbes du <b>2e groupe</b> (finir, grandir, choisir…) gardent leur <b>-iss-</b> à l\'imparfait, car on part de « nous fin<b>iss</b>ons ».',
+    cards: [
+      ['📋', 'Finir', `<div class="table-wrap"><table><tr><td>je fin<span class="hl">iss</span>ais</td><td>nous fin<span class="hl">iss</span>ions</td></tr><tr><td>tu fin<span class="hl">iss</span>ais</td><td>vous fin<span class="hl">iss</span>iez</td></tr><tr><td>il fin<span class="hl">iss</span>ait</td><td>ils fin<span class="hl">iss</span>aient</td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">je finais, il grandait</li><li class="ok-ex">je finissais, il grandissait</li></ul>`],
+    ],
+    trick: 'Le 2e groupe <b>siffle</b> comme un serpent à l\'imparfait 🐍 : fin<b>iss</b>ais, grand<b>iss</b>ait, chois<b>iss</b>aient.',
+    q: [
+      C('Le bébé ___ très vite.', ['grandissait', 'grandait', 'grandisait', 'grandit'], 'Nous grandissons → il grandissait.'),
+      C('Je ___ toujours mon assiette.', ['finissais', 'finais', 'finisais', 'finirais'], 'Nous finissons → je finissais.'),
+      C('Les fleurs ___ au soleil.', ['fleurissaient', 'fleuraient', 'fleurisaient', 'fleurissait'], 'Ils → fleurissaient.'),
+      C('Avant, nous ___ nos glaces à la vanille.', ['choisissions', 'choisions', 'choisisions', 'choisissiont'], 'Nous → choisissions.'),
+      C('Petits, vous ___ toujours à vos parents.', ['obéissiez', 'obéiez', 'obéisiez', 'obéissier'], 'Vous → obéissiez.'),
+      C('Le public ___ à chaque but.', ['applaudissait', 'applaudait', 'applaudisait', 'applaudissais'], 'Il → applaudissait.'),
+      C('Tu ___ quand on te félicitait.', ['rougissais', 'rougais', 'rougissait', 'rougeais'], 'Tu → rougissais.'),
+      C('Les élèves ___ les exercices en silence.', ['réussissaient', 'réussaient', 'réussisaient', 'réussissait'], 'Ils → réussissaient.'),
+      E('Le lion [rugait|rugissait] et les gazelles [bondaient|bondissaient].', '2e groupe → -iss-.'),
+      E('Nous [remplions|remplissions] nos seaux et nous [bâtions|bâtissions] des châteaux.', 'nous remplissons → remplissions ; nous bâtissons → bâtissions.'),
+      S('Avec ou sans « iss » ?', ['avec -iss-', 'sans -iss-'], [['finir', 0], ['chanter', 1], ['grandir', 0], ['courir', 1], ['choisir', 0], ['dormir', 1]], 'Seul le 2e groupe (nous finissons) a -iss-. Courir et dormir sont du 3e groupe.'),
+      M('Relie l\'infinitif à l\'imparfait', [['finir', 'il finissait'], ['partir', 'il partait'], ['salir', 'il salissait'], ['sortir', 'il sortait'], ['nourrir', 'il nourrissait']], 'Partir, sortir (3e groupe) : pas de -iss-.'),
+    ],
+  });
+
+  /* 10 ----------------------------------------------------------------- */
+  L({
+    id: 'img-etre-avoir', order: 990, emoji: '👴', color: '#b91c1c',
+    title: 'Être et avoir', sub: 'j\'étais, j\'avais',
+    intro: '<b>Être</b> est la seule exception de l\'imparfait : son radical est <b>ét-</b>. <b>Avoir</b>, lui, suit la règle (nous av-ons → j\'av-ais).',
+    cards: [
+      ['📋', 'Être et avoir', `<div class="table-wrap"><table><tr><th>être</th><th>avoir</th></tr><tr><td>j'<span class="hl">étais</span></td><td>j'<span class="hl">avais</span></td></tr><tr><td>tu étais</td><td>tu avais</td></tr><tr><td>il <span class="hl">était</span></td><td>il <span class="hl">avait</span></td></tr><tr><td>nous étions</td><td>nous avions</td></tr><tr><td>vous étiez</td><td>vous aviez</td></tr><tr><td>ils <span class="hl">étaient</span></td><td>ils <span class="hl">avaient</span></td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">il étè, il été</li><li class="ok-ex">il était</li><li class="ko-ex">ils étaits</li><li class="ok-ex">ils étaient</li></ul>`],
+    ],
+    trick: '« Quand j\'<b>étais</b> petit, j\'<b>avais</b> un doudou » 🧸 : apprends cette phrase par cœur, elle contient les deux !',
+    q: [
+      C('Quand j\'___ petit, j\'avais un doudou.', ['étais', 'était', 'été', 'étai'], 'Je → étais.'),
+      C('Mon grand-père ___ boulanger.', ['était', 'étais', 'été', 'êtait'], 'Il → était.'),
+      C('Ce jour-là, nous ___ très contents.', ['étions', 'étiont', 'sommes', 'étaient'], 'Nous → étions.'),
+      C('Vous ___ en retard ce jour-là.', ['étiez', 'étier', 'êtes', 'étaient'], 'Vous → étiez.'),
+      C('Les dinosaures ___ énormes.', ['étaient', 'était', 'étais', 'été'], 'Ils → étaient.'),
+      C('Tu ___ un chat roux.', ['avais', 'avait', 'avé', 'avai'], 'Tu → avais.'),
+      C('Ma mère ___ les cheveux longs.', ['avait', 'avais', 'avé', 'a eu'], 'Elle → avait.'),
+      C('Mes voisins ___ trois chiens.', ['avaient', 'avait', 'avais', 'aviont'], 'Ils → avaient.'),
+      E('Mon père [étais|était] petit et il [avais|avait] un vélo rouge.', 'il → était, avait.'),
+      E('Nous [étiont|étions] cinq et nous [avons|avions] une seule tente.', 'nous → étions, avions (imparfait).'),
+      S('Être ou avoir ?', ['être', 'avoir'], [['j\'étais', 0], ['j\'avais', 1], ['nous étions', 0], ['nous avions', 1], ['ils étaient', 0], ['ils avaient', 1]], 'ét- = être ; av- = avoir.'),
+      P('Quel est le seul verbe dont le radical ne vient pas de « nous » au présent ?', ['être', 'avoir', 'aller', 'dire'], 'Nous sommes → j\'étais.'),
+    ],
+  });
+
+  /* 11 ----------------------------------------------------------------- */
+  L({
+    id: 'img-faire-aller-dire', order: 1000, emoji: '🧺', color: '#c2410c',
+    title: 'Faire, aller, dire', sub: 'je faisais, j\'allais, je disais',
+    intro: 'Trois verbes du 3e groupe très utilisés. Le plus piégeux : <b>faire</b>, qu\'on prononce « je <b>fe</b>sais » mais qu\'on écrit « je <b>fai</b>sais » !',
+    cards: [
+      ['📋', 'Les trois verbes', `<div class="table-wrap"><table><tr><th>faire</th><th>aller</th><th>dire</th></tr><tr><td>je <span class="hl">fais</span>ais</td><td>j'<span class="hl">all</span>ais</td><td>je <span class="hl">dis</span>ais</td></tr><tr><td>il faisait</td><td>il allait</td><td>il disait</td></tr><tr><td>nous faisions</td><td>nous allions</td><td>nous disions</td></tr><tr><td>ils faisaient</td><td>ils allaient</td><td>ils disaient</td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">je fesais</li><li class="ok-ex">je faisais <small>(nous faisons)</small></li><li class="ko-ex">j'irais <small>(conditionnel)</small></li><li class="ok-ex">j'allais <small>(nous allons)</small></li></ul>`],
+    ],
+    trick: 'Pense à « nous <b>fais</b>ons » : le radical s\'écrit <b>fais</b>, même s\'il se prononce « fe » 🤫.',
+    q: [
+      C('Il ___ très beau ce jour-là.', ['faisait', 'fesait', 'faisais', 'fit'], 'Nous faisons → il faisait.'),
+      C('Nous ___ du vélo le dimanche.', ['faisions', 'fesions', 'faisons', 'faisiont'], 'Nous → faisions.'),
+      C('Tous les étés, j\'___ chez ma tante.', ['allais', 'irais', 'allait', 'allai'], 'Nous allons → j\'allais.'),
+      C('Mes grands-parents ___ au marché le samedi.', ['allaient', 'allait', 'iraient', 'allèrent'], 'Ils → allaient.'),
+      C('Mamie ___ toujours : « Mange ta soupe ! »', ['disait', 'disais', 'dit', 'disa'], 'Habitude → elle disait.'),
+      C('Vous ___ des gâteaux.', ['faisiez', 'fesiez', 'faisez', 'faisier'], 'Vous → faisiez.'),
+      C('Tu ___ toujours des blagues.', ['disais', 'disait', 'dirais', 'diais'], 'Tu → disais.'),
+      C('Les enfants ___ des bêtises.', ['faisaient', 'fesaient', 'faisait', 'firent'], 'Ils → faisaient.'),
+      E('Mon oncle [fesait|faisait] des crêpes et il [disais|disait] des blagues.', 'faisait ; il → disait.'),
+      E('Nous [allons|allions] à l\'école à pied quand il [fesait|faisait] beau.', 'Habitude passée → allions ; faisait.'),
+      M('Relie le présent avec nous à l\'imparfait', [['nous faisons', 'je faisais'], ['nous allons', 'j\'allais'], ['nous disons', 'je disais'], ['nous lisons', 'je lisais']], 'Radical de nous + -ais.'),
+      P('Comment s\'écrit le verbe faire à l\'imparfait avec « je » ?', ['je faisais', 'je fesais', 'je faisait', 'je ferais'], 'Nous faisons → je faisais.'),
+    ],
+  });
+
+  /* 12 ----------------------------------------------------------------- */
+  L({
+    id: 'img-3e-groupe', order: 1010, emoji: '🎻', color: '#9a3412',
+    title: '3e groupe', sub: 'je prenais, je buvais, je voyais…',
+    intro: 'Les verbes du 3e groupe ont des radicaux surprenants. Mais avec la clé de « nous », tu les ouvres tous !',
+    cards: [
+      ['📋', 'Le tableau des clés', `<div class="table-wrap"><table><tr><th>nous… (présent)</th><th>imparfait</th></tr><tr><td>nous <b>pren</b>ons</td><td>je prenais</td></tr><tr><td>nous <b>buv</b>ons</td><td>je buvais</td></tr><tr><td>nous <b>voy</b>ons</td><td>je voyais</td></tr><tr><td>nous <b>ven</b>ons</td><td>je venais</td></tr><tr><td>nous <b>pouv</b>ons</td><td>je pouvais</td></tr><tr><td>nous <b>voul</b>ons</td><td>je voulais</td></tr><tr><td>nous <b>sav</b>ons</td><td>je savais</td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">je prendais, je boivais, je voiais</li><li class="ok-ex">je prenais, je buvais, je voyais</li></ul>`],
+    ],
+    trick: 'Ne pars <b>jamais</b> de l\'infinitif pour le 3e groupe : pr<b>end</b>re → nous pr<b>en</b>ons → je pr<b>en</b>ais 🎻.',
+    q: [
+      C('Le chevalier ___ son épée.', ['prenait', 'prendait', 'prennait', 'prenais'], 'Nous prenons → il prenait.'),
+      C('Les chevaux ___ à la rivière.', ['buvaient', 'boivaient', 'buvait', 'boiraient'], 'Nous buvons → ils buvaient.'),
+      C('Du haut de la tour, on ___ la mer.', ['voyait', 'voiait', 'voyais', 'verrait'], 'Nous voyons → on voyait.'),
+      C('Mon ami ___ souvent jouer chez moi.', ['venait', 'viendait', 'venais', 'viennait'], 'Nous venons → il venait.'),
+      C('Je ne ___ pas dormir.', ['pouvais', 'peuvais', 'pouvait', 'pourrais'], 'Nous pouvons → je pouvais.'),
+      C('Tu ___ toujours gagner.', ['voulais', 'veulais', 'voulait', 'voudrais'], 'Nous voulons → tu voulais.'),
+      C('Petits, nous ___ déjà nager.', ['savions', 'saviont', 'savons', 'sachions'], 'Nous → savions.'),
+      C('Les élèves ___ leurs leçons.', ['apprenaient', 'apprendaient', 'apprennaient', 'apprenait'], 'Nous apprenons → ils apprenaient.'),
+      E('Le roi [boivait|buvait] du lait et il [prendait|prenait] son temps.', 'nous buvons → buvait ; nous prenons → prenait.'),
+      E('Je [voiais|voyais] mal, alors je [mettait|mettais] mes lunettes.', 'nous voyons → voyais ; je → mettais.'),
+      M('Relie l\'infinitif à l\'imparfait', [['prendre', 'il prenait'], ['boire', 'il buvait'], ['voir', 'il voyait'], ['venir', 'il venait'], ['vouloir', 'il voulait'], ['lire', 'il lisait']], 'La clé : nous …ons.'),
+      S('Bon radical ou piège ?', ['Correct', 'Piège'], [['je prenais', 0], ['je prendais', 1], ['tu buvais', 0], ['tu boivais', 1], ['il voyait', 0], ['il voiait', 1]], 'Radical de nous : pren-, buv-, voy-.'),
+    ],
+  });
+
+  /* 13 ----------------------------------------------------------------- */
+  L({
+    id: 'img-cer-ger', order: 1020, emoji: '🍫', color: '#78350f',
+    title: '-cer et -ger', sub: 'je commençais, nous commencions',
+    intro: 'Les verbes en <b>-cer</b> et <b>-ger</b> ont besoin d\'aide devant <b>a</b> (ais, ait, aient)… mais pas devant <b>i</b> (ions, iez) !',
+    cards: [
+      ['📋', 'Commencer et manger', `<div class="table-wrap"><table><tr><td>je commen<span class="hl">ç</span>ais</td><td>je man<span class="hl">ge</span>ais</td></tr><tr><td>il commen<span class="hl">ç</span>ait</td><td>il man<span class="hl">ge</span>ait</td></tr><tr><td>nous commen<b>c</b>ions</td><td>nous man<b>g</b>ions</td></tr><tr><td>vous commen<b>c</b>iez</td><td>vous man<b>g</b>iez</td></tr><tr><td>ils commen<span class="hl">ç</span>aient</td><td>ils man<span class="hl">ge</span>aient</td></tr></table></div>`],
+      ['🪤', 'Les pièges', `<ul><li class="ko-ex">il commencait, il mangait</li><li class="ko-ex">nous commençions, nous mangeions</li><li class="ok-ex">il commençait, il mangeait, nous commencions, nous mangions</li></ul>`],
+    ],
+    trick: 'Devant <b>a</b> : ç et ge pour garder le son doux 🦢. Devant <b>i</b> : le c et le g sont déjà doux tout seuls, pas besoin d\'aide !',
+    q: [
+      C('Il ___ à pleuvoir.', ['commençait', 'commencait', 'commençais', 'commenceait'], 'Devant a → ç.'),
+      C('Avant, nous ___ des frites.', ['mangions', 'mangeions', 'mangeons', 'mangiont'], 'Devant i → g tout seul.'),
+      C('Les enfants ___ des cailloux dans l\'eau.', ['lançaient', 'lancaient', 'lançait', 'lanceaient'], 'Devant a → ç.'),
+      C('Le chat ___ dans la mare.', ['plongeait', 'plongait', 'plongeais', 'plonjait'], 'Devant a → ge.'),
+      C('Autrefois, vous ___ vos jouets.', ['rangiez', 'rangeiez', 'rangez', 'rangier'], 'Devant i → g tout seul.'),
+      C('Je ___ de colère.', ['rageais', 'ragais', 'rageait', 'rajais'], 'Devant a → ge.'),
+      C('Autrefois, nous ___ sur la glace.', ['avancions', 'avançions', 'avanceions', 'avançons'], 'Devant i → c tout seul.'),
+      C('Tu ___ tous les jours.', ['voyageais', 'voyagais', 'voyageait', 'voyajais'], 'Devant a → ge.'),
+      E('Le bébé [mangait|mangeait] et sa sœur [commencait|commençait] à rire.', 'Devant a : ge et ç.'),
+      E('Nous [nageions|nagions] pendant que vous [plaçiez|placiez] les serviettes.', 'Devant i : pas d\'aide.'),
+      S('Avec ou sans aide ?', ['ç ou ge', 'c ou g tout seul'], [['je lan___ais', 0], ['nous lan___ions', 1], ['il bou___ait', 0], ['vous bou___iez', 1], ['ils for___aient', 0], ['nous for___ions', 1]], 'Devant a : ç / ge ; devant i : c / g.', ['ç ou ge', 'c ou g']),
+      P('Pourquoi écrit-on « il mangeait » avec un e ?', ['pour que le g se prononce [j] devant a', 'parce que c\'est au pluriel', 'parce que c\'est un verbe du 3e groupe'], 'ga se prononcerait « ga » : il faut ge.'),
+    ],
+  });
+
+  /* 14 ----------------------------------------------------------------- */
+  L({
+    id: 'img-double-i', order: 1030, emoji: '👀', color: '#0e7490',
+    title: 'Les deux i : nous criions', sub: '-ier, -yer, -iller, -gner',
+    intro: 'Rappel du manuel : « nous <b>pli</b>ons → nous <b>pli</b>ions ». Quand le radical finit par <b>i</b> ou <b>y</b>, l\'imparfait fait apparaître un double son : <b>nous criions</b>, <b>vous essuyiez</b> !',
+    cards: [
+      ['👀', 'Radical + i de l\'imparfait', `<div class="table-wrap"><table><tr><th>présent</th><th>imparfait</th></tr><tr><td>nous <b>cri</b>ons</td><td>nous <span class="hl">cri</span><b>i</b>ons</td></tr><tr><td>nous <b>pli</b>ons</td><td>vous <span class="hl">pli</span><b>i</b>ez</td></tr><tr><td>nous <b>essuy</b>ons</td><td>nous <span class="hl">essuy</span><b>i</b>ons</td></tr><tr><td>nous <b>travaill</b>ons</td><td>nous <span class="hl">travaill</span><b>i</b>ons</td></tr><tr><td>nous <b>gagn</b>ons</td><td>nous <span class="hl">gagn</span><b>i</b>ons</td></tr></table></div>`],
+      ['⚖️', 'C\'est ce i qui change tout', `<p>nous crions = <b>présent</b> · nous cri<b>i</b>ons = <b>imparfait</b></p>`],
+    ],
+    trick: 'Le <b>i</b> du radical + le <b>i</b> de l\'imparfait = deux i côte à côte 👀. Ne mange aucun des deux !',
+    q: [
+      C('Autrefois, nous ___ très fort.', ['criions', 'crions', 'crîons', 'criyons'], 'Radical cri- + ions → criions.'),
+      C('Autrefois, vous ___ toujours vos chemises.', ['pliiez', 'pliez', 'plîez', 'pliyez'], 'Radical pli- + iez → pliiez.'),
+      C('À l\'époque, nous ___ nos leçons tous les soirs.', ['étudiions', 'étudions', 'étudîons', 'étudiiont'], 'Radical étudi- + ions.'),
+      C('Avant, vous ___ toujours vos clés !', ['oubliiez', 'oubliez', 'oublîez', 'oublier'], 'Radical oubli- + iez.'),
+      C('Autrefois, nous ___ la vaisselle à la main.', ['essuyions', 'essuyons', 'essuiions', 'essuions'], 'Radical essuy- + ions.'),
+      C('Autrefois, vous ___ avec vos mains.', ['travailliez', 'travaillez', 'travailiez', 'travaillier'], 'Radical travaill- + iez.'),
+      C('Avant, nous ___ souvent aux dames.', ['gagnions', 'gagnons', 'gagnyons', 'gagniont'], 'Radical gagn- + ions.'),
+      C('Autrefois, vous ___ des lettres à Papi.', ['envoyiez', 'envoyez', 'envoiiez', 'envoyier'], 'Radical envoy- + iez.'),
+      E('Hier soir, nous [rions|riions] pendant que vous [copiez|copiiez] vos devoirs.', 'Imparfait : ri-ions, copi-iez.'),
+      S('Présent ou imparfait ?', ['Présent', 'Imparfait'], [['nous crions', 0], ['nous criions', 1], ['vous oubliez', 0], ['vous oubliiez', 1], ['nous payons', 0], ['nous payions', 1]], 'Le i de l\'imparfait fait la différence.'),
+      M('Relie le présent à l\'imparfait', [['nous crions', 'nous criions'], ['nous rions', 'nous riions'], ['nous voyons', 'nous voyions'], ['nous croyons', 'nous croyions']], 'Radical + ions.'),
+      P('Laquelle est à l\'imparfait ?', ['vous riiez', 'vous riez', 'vous rîtes', 'vous rirez'], 'Radical ri- + iez → riiez.'),
+    ],
+  });
+
+  /* 15 ----------------------------------------------------------------- */
+  L({
+    id: 'img-description', order: 1040, emoji: '🖼️', color: '#4338ca',
+    title: 'L\'imparfait pour décrire', sub: 'le décor et les personnages',
+    intro: 'Dans un récit, on utilise l\'imparfait pour <b>décrire</b> : le temps qu\'il fait, les lieux, l\'apparence et le caractère des personnages.',
+    cards: [
+      ['🖼️', 'Décrire', `<ul><li>Le temps : Il <span class="hl">faisait</span> beau.</li><li>Le lieu : La maison <span class="hl">était</span> au bord d'un lac.</li><li>Un personnage : La sorcière <span class="hl">avait</span> un nez crochu.</li></ul>`],
+      ['🎬', 'Décor puis action', `<p>Le décor (imparfait) prépare l'action (passé simple) : « La nuit <b>était</b> calme. Soudain, un loup <b>hurla</b>. »</p>`],
+    ],
+    trick: 'Si tu pourrais <b>dessiner</b> la phrase sans que rien ne bouge 🎨, c\'est une description : imparfait !',
+    q: [
+      C('Le ciel ___ couvert de nuages.', ['était', 'fut', 'a été', 'sera'], 'Description → imparfait.'),
+      C('La sorcière ___ un chapeau pointu.', ['portait', 'porta', 'a porté', 'porte'], 'Apparence d\'un personnage → imparfait.'),
+      C('Le château ___ sur une colline.', ['se dressait', 'se dressa', 's\'est dressé', 'se dressera'], 'Description d\'un lieu → imparfait.'),
+      C('Il ___ froid et le vent soufflait.', ['faisait', 'fit', 'a fait', 'fera'], 'Le temps qu\'il fait → imparfait.'),
+      C('Le géant ___ des pieds immenses.', ['avait', 'eut', 'a eu', 'aura'], 'Description → imparfait.'),
+      C('Les arbres ___ couverts de neige.', ['étaient', 'furent', 'ont été', 'sont'], 'Description → imparfait.'),
+      C('La princesse ___ gentille et rieuse.', ['était', 'fut', 'a été', 'est'], 'Caractère d\'un personnage → imparfait.'),
+      C('La nuit était calme. Soudain, un loup ___.', ['hurla', 'hurlait'], 'Après le décor, l\'action soudaine → passé simple.', 'hurla'),
+      S('Description ou action ?', ['Description (imparfait)', 'Action (passé simple)'], [['la mer était bleue', 0], ['il plongea', 1], ['le sable brûlait', 0], ['elle courut', 1], ['le vieil homme avait une canne', 0], ['il tomba', 1]], 'Description → imparfait ; action → passé simple.'),
+      E('Le dragon [fut|était] énorme et ses yeux [brillèrent|brillaient] comme des braises.', 'Description → imparfait.'),
+      M('Relie le début à sa suite', [['Il faisait nuit', 'et la lune brillait.'], ['La maison était vieille', 'et ses volets grinçaient.'], ['Le chat avait le poil gris', 'et des yeux verts.']], 'Une description se poursuit à l\'imparfait.'),
+      P('« La forêt était sombre et silencieuse. » Que fait cette phrase ?', ['elle décrit le décor', 'elle raconte une action', 'elle exprime une habitude'], 'Description → imparfait.'),
+    ],
+  });
+
+  /* 16 ----------------------------------------------------------------- */
+  L({
+    id: 'img-habitude', order: 1050, emoji: '🔁', color: '#0369a1',
+    title: 'L\'imparfait des habitudes', sub: 'tous les jours, souvent…',
+    intro: 'L\'imparfait sert aussi à raconter ce qu\'on faisait <b>d\'habitude</b>, ce qui se <b>répétait</b> dans le passé : « Nous <b>jouions</b> aux cartes tous les jours. »',
+    cards: [
+      ['🔁', 'Les mots-indices', `<p><b>tous les jours, chaque été, souvent, toujours, d'habitude, le dimanche, autrefois, quand j'étais petit</b>… → <span class="hl">imparfait</span></p>`],
+      ['⚖️', 'Habitude ou fois unique ?', `<ul><li>Chaque samedi, il <span class="hl">allait</span> à la piscine. <small>(habitude)</small></li><li>Ce samedi-là, il <b>alla</b> au cinéma. <small>(une seule fois)</small></li></ul>`],
+    ],
+    trick: 'Si tu peux ajouter « <b>d\'habitude</b> » dans la phrase 🔁, c\'est l\'imparfait !',
+    q: [
+      C('Chaque matin, le coq ___ à six heures.', ['chantait', 'chanta', 'a chanté', 'chantera'], '« Chaque matin » → habitude → imparfait.'),
+      C('Le dimanche, nous ___ chez Mamie.', ['déjeunions', 'déjeunâmes', 'avons déjeuné', 'déjeunerons'], '« Le dimanche » → habitude.'),
+      C('Autrefois, les enfants ___ à l\'école à pied.', ['allaient', 'allèrent', 'sont allés', 'iront'], '« Autrefois » → imparfait.'),
+      C('D\'habitude, je ___ mon chocolat chaud.', ['buvais', 'bus', 'ai bu', 'boirai'], '« D\'habitude » → imparfait.'),
+      C('Ce jour-là, exceptionnellement, il ___ en retard.', ['arriva', 'arrivait'], 'Une seule fois → passé simple.', 'arriva'),
+      C('Il arrivait souvent en retard. Mais un jour, il ___ à l\'heure.', ['arriva', 'arrivait'], '« Un jour » : une fois → passé simple.', 'arriva'),
+      C('Quand j\'étais petit, je ___ toujours le même pyjama.', ['voulais', 'voulus', 'ai voulu', 'voudrai'], '« Toujours » → habitude.'),
+      C('Chaque été, mes cousins ___ avec nous.', ['venaient', 'vinrent', 'sont venus', 'viendront'], '« Chaque été » → imparfait.'),
+      S('Habitude ou une seule fois ?', ['Habitude (imparfait)', 'Une fois (passé simple)'], [['tous les soirs, il lisait', 0], ['un soir, il lut', 1], ['souvent, elle chantait', 0], ['ce matin-là, elle chanta', 1], ['chaque hiver, il neigeait', 0], ['soudain, il neigea', 1]], 'Ce qui se répète → imparfait ; une fois → passé simple.'),
+      E('Tous les jours, Papi [promena|promenait] son chien et il [parla|parlait] aux voisins.', 'Habitude → imparfait.'),
+      P('Quel mot annonce une habitude ?', ['souvent', 'soudain', 'tout à coup', 'un jour'], 'Souvent → habitude → imparfait.'),
+      M('Relie l\'indice au temps', [['chaque jour', 'imparfait'], ['soudain', 'passé simple'], ['hier, en parlant à un ami', 'passé composé']], 'Habitude : imparfait ; action soudaine du récit : passé simple ; oral : passé composé.'),
+    ],
+  });
+
+  /* 17 ----------------------------------------------------------------- */
+  L({
+    id: 'img-en-cours', order: 1060, emoji: '⏳', color: '#0f766e',
+    title: 'Une action en train de se dérouler', sub: 'il lisait quand on arriva',
+    intro: 'L\'imparfait montre une action <b>en train de se dérouler</b> dans le passé. Souvent, elle est <b>interrompue</b> par une action au passé simple : c\'est l\'action <b>secondaire</b>.',
+    cards: [
+      ['⏳', 'En cours', `<p>Nous <span class="hl">étions</span> à table. <small>(= nous étions en train de manger)</small></p>`],
+      ['✂️', 'Interrompue', `<div class="big-rule">Il <span class="hl">lisait</span> (en cours, imparfait) quand on <b>arriva</b> (action, passé simple).</div>`],
+    ],
+    trick: 'Remplace par « <b>était en train de</b> » ⏳ : si ça marche, c\'est l\'imparfait ! « Il lisait » = il était en train de lire.',
+    q: [
+      C('Je ___ mes devoirs quand Mochi sauta sur mon cahier.', ['faisais', 'fis'], 'J\'étais en train de faire mes devoirs → imparfait.', 'faisais'),
+      C('Il lisait quand on ___.', ['arriva', 'arrivait'], 'L\'action qui interrompt → passé simple.', 'arriva'),
+      C('Nous ___ quand l\'orage éclata.', ['dormions', 'dormîmes'], 'Action en cours → imparfait.', 'dormions'),
+      C('Elle traversait la rue quand une voiture ___.', ['klaxonna', 'klaxonnait'], 'L\'action soudaine → passé simple.', 'klaxonna'),
+      C('Les enfants ___ dans le jardin quand il se mit à pleuvoir.', ['jouaient', 'jouèrent'], 'En train de jouer → imparfait.', 'jouaient'),
+      C('Tu ___ un bain quand le téléphone sonna.', ['prenais', 'pris'], 'En train de prendre un bain → imparfait.', 'prenais'),
+      C('Le chat dormait quand une souris ___.', ['passa', 'passait'], 'L\'événement → passé simple.', 'passa'),
+      C('Pendant que maman ___, papa mettait la table.', ['cuisinait', 'cuisina'], '« Pendant que » : deux actions en cours → imparfait.', 'cuisinait'),
+      P('« Il lisait » veut dire…', ['il était en train de lire', 'il a lu une fois', 'il lira'], 'L\'imparfait : action en cours.'),
+      S('En cours ou action qui interrompt ?', ['En cours (imparfait)', 'Interrompt (passé simple)'], [['je marchais', 0], ['je tombai', 1], ['il pleuvait', 0], ['le tonnerre gronda', 1], ['nous mangions', 0], ['on sonna', 1]], 'En cours → imparfait ; ce qui interrompt → passé simple.'),
+      E('Je [regardai|regardais] la télé quand la lumière s\'[éteignait|éteignit].', 'En cours → regardais ; l\'interruption → s\'éteignit.'),
+      M('Relie le début à sa suite', [['Je dormais', 'quand le réveil sonna.'], ['Nous marchions', 'quand nous vîmes un renard.'], ['Il nageait', 'quand il aperçut un dauphin.']], 'En cours (imparfait) + interruption (passé simple).'),
+    ],
+  });
+
+  /* 18 ----------------------------------------------------------------- */
+  L({
+    id: 'img-ou-passe-simple', order: 1070, emoji: '🎬', color: '#1d4ed8',
+    title: 'Imparfait ou passé simple ?', sub: 'arrière-plan et premier plan',
+    intro: 'Le grand classique des rédactions ! L\'<b>imparfait</b> pour l\'arrière-plan (décor, habitudes, actions en cours), le <b>passé simple</b> pour les actions qui font avancer l\'histoire.',
+    cards: [
+      ['🖼️', 'Imparfait', `<p>décor, description, habitude, action en cours ou secondaire<br><b>Indices</b> : chaque jour, souvent, autrefois, pendant que</p>`],
+      ['⚡', 'Passé simple', `<p>action précise, soudaine, qui fait avancer le récit<br><b>Indices</b> : soudain, tout à coup, un jour, alors, puis, ce jour-là</p>`],
+    ],
+    trick: 'Imparfait = la <b>toile de fond</b> 🖼️. Passé simple = les <b>actions</b> qui s\'enchaînent comme dans un film 🎬.',
+    q: [
+      C('Il ___ nuit quand le voleur entra.', ['faisait', 'fit'], 'Décor → imparfait.', 'faisait'),
+      C('Il faisait nuit quand le voleur ___.', ['entra', 'entrait'], 'Action → passé simple.', 'entra'),
+      C('Tous les soirs, la fée ___ son jardin.', ['arrosait', 'arrosa'], 'Habitude → imparfait.', 'arrosait'),
+      C('Un soir, la fée ___ une étrange graine.', ['trouva', 'trouvait'], '« Un soir » : une fois → passé simple.', 'trouva'),
+      C('Le chevalier ___ fatigué, mais il continua.', ['était', 'fut'], 'État qui dure → imparfait.', 'était'),
+      C('Alors, le dragon ___ ses ailes et s\'envola.', ['ouvrit', 'ouvrait'], '« Alors » + suite d\'actions → passé simple.', 'ouvrit'),
+      C('Pendant que les nains ___, Blanche-Neige rangeait la maison.', ['travaillaient', 'travaillèrent'], '« Pendant que » → imparfait.', 'travaillaient'),
+      C('Les villageois dormaient. Tout à coup, la cloche ___.', ['sonna', 'sonnait'], '« Tout à coup » → passé simple.', 'sonna'),
+      E('Le soleil [brilla|brillait] et les enfants [jouèrent|jouaient] quand soudain l\'orage [éclatait|éclata].', 'Décor → imparfait ; action soudaine → passé simple.'),
+      E('Chaque matin, le meunier [alla|allait] au moulin. Un jour, il y [trouvait|trouva] un chat botté.', 'Habitude → allait ; « un jour » → trouva.'),
+      S('Imparfait ou passé simple ?', ['Imparfait', 'Passé simple'], [['la mer était calme', 0], ['soudain, une vague surgit', 1], ['chaque été, nous partions', 0], ['ce jour-là, il partit', 1], ['pendant qu\'il dormait', 0], ['alors, il se leva', 1]], 'Décor, habitude, en cours → imparfait ; action → passé simple.'),
+      P('Dans « Il lisait quand il entendit frapper », quel verbe est au passé simple ?', ['entendit', 'lisait', 'frapper'], 'Entendit : action de premier plan.'),
+    ],
+  });
+
+  /* 19 ----------------------------------------------------------------- */
+  L({
+    id: 'img-sosies', order: 1080, emoji: '🎭', color: '#6b21a8',
+    title: 'Les sosies de l\'imparfait', sub: '-ais, -ait, -ai, -é, -er',
+    intro: 'À l\'oral, <b>il chantait</b>, <b>je chantai</b>, <b>j\'ai chanté</b>, <b>chanter</b> et <b>vous chantez</b> se ressemblent beaucoup ! Pour bien écrire, il faut mener l\'enquête.',
+    cards: [
+      ['🕵️', 'L\'enquête', `<ul><li>Après un <b>auxiliaire</b> (a, ai, est…) → <b>-é</b> : il a chant<span class="hl">é</span></li><li>Après un <b>autre verbe</b> ou une préposition → <b>-er</b> : il va chant<span class="hl">er</span></li><li>Verbe <b>conjugué seul</b> dans le passé → <b>-ais / -ait / -aient</b> : il chant<span class="hl">ait</span></li></ul>`],
+      ['🔁', 'Le test de « vendre »', `<p>vend<b>ait</b> → -ait · vend<b>u</b> → -é · vend<b>re</b> → -er</p>`],
+    ],
+    trick: 'Remplace par <b>vendre</b> 🔁 : vendait ? vendu ? vendre ? Le mot qui sonne juste te donne la terminaison.',
+    q: [
+      C('Hier, le chat a ___ une souris.', ['chassé', 'chassait', 'chasser', 'chassais'], 'Après l\'auxiliaire « a » → participe -é.'),
+      C('Autrefois, le chat ___ les souris.', ['chassait', 'chassé', 'chasser', 'chassais'], 'Verbe seul, habitude → imparfait -ait.'),
+      C('Le chat voulait ___ la souris.', ['chasser', 'chassé', 'chassait', 'chassez'], 'Après « voulait » → infinitif.'),
+      C('Je ___ toujours avec mon frère.', ['jouais', 'joué', 'jouer', 'jouait'], 'Je + imparfait → -ais.'),
+      C('Ils ___ dans le parc chaque samedi.', ['couraient', 'couraits', 'courrait', 'courir'], 'Ils → -aient.'),
+      C('Le bébé commençait à ___.', ['pleurer', 'pleuré', 'pleurait', 'pleurais'], 'Après « à » → infinitif.'),
+      C('Mon frère ___ un bonnet rouge.', ['portait', 'porté', 'porter', 'portais'], 'Il vendait → portait.'),
+      C('J\'ai ___ mon doudou.', ['retrouvé', 'retrouvais', 'retrouver', 'retrouvait'], 'Après « ai » → participe.'),
+      E('Mon chien [aimé|aimait] jouer avec le ballon.', 'il vendait → aimait.'),
+      E('La maîtresse nous [racontais|racontait] des histoires et nous écoutions sans bouger.', 'Elle → racontait.'),
+      S('Quelle terminaison ?', ['-ait', '-é', '-er'], [['Il rêv___ souvent.', 0], ['Il a rêv___.', 1], ['Il aime rêv___.', 2], ['Elle sautill___ toujours.', 0], ['Elle a sautill___.', 1], ['Elle veut sautill___.', 2]], 'vendait → -ait ; vendu → -é ; vendre → -er.', ['ait', 'é', 'er']),
+      S('-ais ou -ait ?', ['-ais', '-ait'], [['Je chant___ faux.', 0], ['Il chant___ faux.', 1], ['Tu chant___ bien.', 0], ['Léa chant___ bien.', 1], ['On chant___ fort.', 1]], 'je, tu → -ais ; il, elle, on → -ait.', ['ais', 'ait']),
+    ],
+  });
+
+  /* 20 ----------------------------------------------------------------- */
+  L({
+    id: 'img-grand-defi', order: 1090, emoji: '🏆', color: '#831843',
+    title: 'Le grand défi du grenier', sub: 'tout l\'imparfait',
+    intro: 'Tu as fouillé tout le <b>grenier aux souvenirs</b> ! Voici la malle finale, avec un peu de tout. À toi de jouer 🧸.',
+    cards: [
+      ['🔑', 'Formation', FORMATION + `<p>⚠️ <b>être</b> → j'étais, tu étais, il était, nous étions, vous étiez, ils étaient</p>`],
+      ['🖼️', 'Valeurs', `<p><b>Descriptions</b>, faits <b>en train de se dérouler</b>, <b>habitudes</b> passées, actions <b>secondaires</b> par rapport au passé simple.</p>`],
+    ],
+    trick: 'Radical de <b>nous</b> + <b>ais, ais, ait, ions, iez, aient</b>. Et quand tu doutes : <b>photo</b> (imparfait) ou <b>vidéo</b> (passé simple) ? 📷',
+    q: [
+      CP('À l\'imparfait', 'finir → nous finissons → nous ___', ['finissions', 'finions', 'finissons', 'finisions'], 'Radical finiss- + ions.'),
+      CP('À l\'imparfait', 'crier → nous crions → nous ___', ['criions', 'crions', 'crîons', 'criyons'], 'Radical cri- + ions → deux i.'),
+      CP('À l\'imparfait', 'finir → tu ___', ['finissais', 'finais', 'finissait', 'finisais'], 'Radical finiss- + ais.'),
+      CP('À l\'imparfait', 'crier → tu ___', ['criais', 'criait', 'crîais', 'criyais'], 'Radical cri- + ais.'),
+      C('Quand j\'___ petit, j\'allais souvent chez mes grands-parents.', ['étais', 'était', 'été', 'étai'], 'Je → étais.'),
+      C('Nous ___ aux cartes tous les jours.', ['jouions', 'jouons', 'jouâmes', 'jouiont'], 'Habitude → imparfait : jouions.'),
+      C('Il ___ quand on arriva.', ['lisait', 'lut', 'lisais', 'lisé'], 'Action secondaire → imparfait.'),
+      C('Le bébé ___ dans son berceau.', ['gazouillait', 'gazouillé', 'gazouiller', 'gazouillais'], 'Description, action en cours → -ait.'),
+      E('Mes cousins [fesaient|faisaient] du bruit et ma tante [commencait|commençait] à crier.', 'faisaient ; commençait (ç devant a).'),
+      E('Nous [mangeions|mangions] dehors et vous [riez|riiez] tout le temps.', 'nous mangions ; vous riiez (imparfait).'),
+      S('Quelle terminaison ?', ['-ais', '-ait', '-aient'], [['je lis___', 0], ['il lis___', 1], ['ils lis___', 2], ['tu buv___', 0], ['on buv___', 1], ['elles buv___', 2]], 'je, tu → -ais ; il, on → -ait ; ils, elles → -aient.', ['ais', 'ait', 'aient']),
+      M('Relie chaque phrase à sa valeur', [['Il faisait beau.', 'description'], ['Nous étions à table.', 'fait en cours'], ['Nous jouions tous les jours.', 'habitude'], ['Il lisait quand on arriva.', 'action secondaire']], 'Les quatre valeurs du manuel.'),
+    ],
+  });
+})();
+
+</script>
 
 <!-- Application (toujours en dernier) -->
 <script>/* js/app.js */
@@ -4849,6 +6577,7 @@ ReviFun.registerExercise({
       <div class="stats">
         <div class="stat" title="Poissons">🐟 <b>${s.fish}</b></div>
         <div class="stat" title="Étoiles">⭐ <b>${R.totalStars()}</b><small>/${R.maxStars()}</small></div>
+        <div class="stat" title="Défi du jour : ${R.DAILY.goal} parties à plus de ${R.DAILY.rate} %">🎯 <b>${R.dailyState().won ? '✓' : Math.min(R.dailyState().sessions, R.DAILY.goal)}</b><small>/${R.DAILY.goal}</small></div>
         <div class="stat" title="Jours d'affilée">🔥 <b>${s.streak.last === R.today() || s.streak.last === R.yesterday() ? s.streak.days : 0}</b></div>
       </div>`;
   }
@@ -4867,6 +6596,7 @@ ReviFun.registerExercise({
     { id: 'streak7', emoji: '🗓️', name: 'Champion de la semaine', desc: 'Réviser 7 jours d\'affilée', test: s => s.streak.best >= 7 },
     { id: 'decorator', emoji: '🛋️', name: 'Décorateur', desc: 'Avoir 5 objets', test: s => s.owned.length >= 5 },
     { id: 'garden', emoji: '🌸', name: 'Jardinier', desc: 'Installer un objet au jardin', test: s => s.owned.some(id => (R.getItem(id) || {}).room === 'jardin') },
+    { id: 'daily', emoji: '🎯', name: 'Objectif du jour', desc: 'Réussir un défi quotidien (5 parties à plus de 80 %)', test: s => (s.dailyWins || 0) >= 1 },
     { id: 'rich', emoji: '🐠', name: 'Grand pêcheur', desc: 'Gagner 1000 poissons au total', test: s => s.fishEarned >= 1000 },
   ];
 
@@ -5076,10 +6806,31 @@ ReviFun.registerExercise({
 
   /* ---------- Leçons ---------- */
 
+  // Carte du défi quotidien : 5 parties complètes dans la journée, plus de 80 % de bonnes réponses.
+  function dailyCard() {
+    const d = R.dailyState();
+    const { goal, rate, bonus } = R.DAILY;
+    const done = Math.min(d.sessions, goal);
+    const pct = R.dailyRate(d);
+    const status = d.won
+      ? `Défi réussi ! +${bonus} 🐟 dans ta poche. Reviens demain 😺`
+      : d.sessions < goal
+        ? `Encore ${goal - d.sessions} partie${goal - d.sessions > 1 ? 's' : ''} aujourd'hui${d.total ? ` · réussite : ${pct} %` : ''}`
+        : `Réussite : ${pct} %… fais encore une partie pour dépasser ${rate} % !`;
+    return `
+      <div class="daily-card ${d.won ? 'won' : ''}">
+        <div class="daily-head"><span>🎯 Défi du jour</span><b>+${bonus} 🐟</b></div>
+        <div class="daily-rule">Termine <b>${goal} parties</b> aujourd'hui avec <b>plus de ${rate} %</b> de bonnes réponses <small>(les rattrapages ne comptent pas)</small>.</div>
+        <div class="daily-bar"><span style="width:${(done / goal) * 100}%"></span></div>
+        <div class="daily-status">${done}/${goal} · ${status}</div>
+      </div>`;
+  }
+
   function renderLessons() {
     render(`
       ${statsBar()}
       <h2 class="page-title">📚 Le chemin des leçons</h2>
+      ${dailyCard()}
       <p class="muted center">Une fiche à lire, puis 10 questions. Une erreur ? Corrige-la tout de suite.<br>Sans faute ? La leçon se repose 2 jours. Vise les 3 étoiles ⭐⭐⭐ !</p>
       <div class="path">
         ${R.exercises.map((ex, i) => {
