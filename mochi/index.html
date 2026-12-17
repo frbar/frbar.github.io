@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fr">
 <head>
-<!-- Mochi & les Mots — build 2026-12-14 19:42:32 -->
+<!-- Mochi & les Mots — build 2026-12-17 09:19:25 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fbf3e4">
@@ -162,6 +162,16 @@ button:disabled { cursor: default; }
 
 .scene .ryu, .thumb .ryu { transform-box: fill-box; transform-origin: center; animation: ryu 5s ease-in-out infinite; }
 @keyframes ryu { 0%, 100% { transform: translate(0, 0) rotate(0); } 50% { transform: translate(-10px, -8px) rotate(-1.5deg); } }
+.ryu-glow { animation: ryuGlow 3s ease-in-out infinite; }
+@keyframes ryuGlow { 0%, 100% { opacity: .25; } 50% { opacity: .6; } }
+.ryu-sparkle { transform-box: fill-box; transform-origin: center; animation: ryuSparkle 2.4s ease-in-out infinite; }
+@keyframes ryuSparkle { 0%, 100% { transform: scale(.3); opacity: .2; } 50% { transform: scale(1.15); opacity: 1; } }
+.ryu-whisker { transform-box: fill-box; transform-origin: 100% 50%; animation: ryuWhisker 2.2s ease-in-out infinite; }
+.ryu-whisker-b { animation-delay: -1.1s; }
+@keyframes ryuWhisker { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+.ryu-cloud { animation: ryuCloud 7s ease-in-out infinite; }
+.ryu-cloud-b { animation-duration: 9s; animation-direction: reverse; }
+@keyframes ryuCloud { 0%, 100% { translate: 0 0; } 50% { translate: 14px 0; } }
 .cat-tail { transform-box: fill-box; transform-origin: 0% 100%; animation: tail 2.6s ease-in-out infinite; }
 .cat-eyes { transform-box: fill-box; transform-origin: center; animation: blink 4.5s infinite; }
 .scene-cat { transition: transform .35s; }
@@ -526,7 +536,7 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
 .review-item { border-top: 1px dashed #e6d7bd; padding: 8px 0; display: grid; gap: 3px; }
 .review-q { font-weight: 700; }
 .result-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
-.result-actions .again { grid-column: 1 / -1; }
+.result-actions .again, .result-actions .other { grid-column: 1 / -1; }
 
 /* ---------- Effets ---------- */
 
@@ -590,6 +600,22 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
 .daily-line { background: var(--paper); border-radius: 12px; padding: 8px 12px; margin: 10px 0; font-weight: 600; font-size: .95em; }
 .daily-line.won { background: #e3f6ea; }
 
+/* Chambre : guirlande, lampe et fenêtre sur les étoiles */
+.bulb { animation: bulb 1.6s ease-in-out infinite; }
+@keyframes bulb { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+.andon-glow { animation: ryuGlow 3.5s ease-in-out infinite; }
+.etoile { transform-box: fill-box; transform-origin: center; animation: ryuSparkle 2.8s ease-in-out infinite; }
+.aurore { animation: aurore 6s ease-in-out infinite; }
+.aurore-b { animation-duration: 8s; animation-direction: reverse; }
+@keyframes aurore { 0%, 100% { translate: 0 0; opacity: .25; } 50% { translate: 0 6px; opacity: .5; } }
+.lune-halo { animation: ryuGlow 4s ease-in-out infinite; }
+.filante { animation: filante 5s ease-in infinite; }
+@keyframes filante { 0%, 55% { translate: 0 0; opacity: 0; } 60% { opacity: 1; } 80% { translate: -120px 70px; opacity: 0; } 100% { translate: -120px 70px; opacity: 0; } }
+
+/* Leçon qu'on vient de terminer, quand on revient sur le chemin */
+.path-node.just-done { animation: justDone 1s ease-in-out 3; outline: 3px solid var(--theme); outline-offset: 3px; }
+@keyframes justDone { 50% { transform: scale(1.04); } }
+
 </style>
 </head>
 <body>
@@ -647,6 +673,7 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
       catName: 'Mochi',
       catColor: 'roux',
       sound: true,
+      keyboard: true,   // mode clavier : les phrases à trou se tapent au lieu de choisir
       fish: 0,
       fishEarned: 0,
       sessions: 0,
@@ -1225,11 +1252,39 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
         { x: 380, y: 288, w: 70, needs: 'pont' },
       ],
     },
+    chambre: {
+      name: 'Chambre',
+      emoji: '🌙',
+      // S'ouvre en achetant la « Porte de la chambre » (data/items-chambre.js).
+      unlock: { item: 'porte-chambre' },
+      openMsg: '🎉 Ta <b>chambre</b> est ouverte ! Trop stylé, il reste à la décorer.',
+      bg: `
+        <rect width="800" height="520" fill="#fbe9e7"/>
+        <g fill="#f6d5d1">${Array.from({ length: 60 }, (_, i) => `<circle cx="${20 + (i % 12) * 66 + (Math.floor(i / 12) % 2) * 33}" cy="${70 + Math.floor(i / 12) * 56}" r="4"/>`).join('')}</g>
+        <rect width="800" height="36" fill="#8a5a3b"/>
+        <rect y="30" width="800" height="8" fill="#6f4529"/>
+        <rect width="24" height="342" fill="#9c6b45"/>
+        <rect x="776" width="24" height="342" fill="#9c6b45"/>
+        <rect y="328" width="800" height="14" fill="#7a4b2e"/>
+        <rect y="342" width="800" height="178" fill="#d8cf96"/>
+        <g fill="none" stroke="#5a8f3a" stroke-width="6">
+          <rect x="-4" y="345" width="270" height="90"/><rect x="266" y="345" width="270" height="90"/><rect x="536" y="345" width="270" height="90"/>
+          <rect x="-4" y="435" width="404" height="90"/><rect x="400" y="435" width="404" height="90"/>
+        </g>
+        <g stroke="#cbc184" stroke-width="2">${Array.from({ length: 30 }, (_, i) => `<line x1="0" y1="${352 + i * 6}" x2="800" y2="${352 + i * 6}"/>`).join('')}</g>`,
+      catSpots: [
+        { x: 380, y: 400, w: 100 },
+        { x: 330, y: 330, w: 100, needs: 'futon' },
+        { x: 140, y: 390, w: 95, needs: 'tapis-nuage' },
+        { x: 636, y: 352, w: 100, needs: 'pouf-poire' },
+      ],
+    },
   };
 
   function isRoomUnlocked(roomId) {
     const room = ROOMS[roomId];
     if (!room.unlock) return true;
+    if (room.unlock.item) return R.save.owned.includes(room.unlock.item);
     return R.save.owned.length >= room.unlock.owned;
   }
 
@@ -1615,7 +1670,43 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
     }));
   }
 
-  R.questions = { choice, fill, errors, sort, match, parseErrors, blankCount, BLANK };
+  /* ---------- Mode clavier ---------- */
+
+  // Une question à choix « phrase à trou » devient une question à taper, avec l'infinitif
+  // en indice si besoin (data/lemmes.js). Renvoie null si elle doit rester à choix.
+  function toKeyboard(q) {
+    if (q.type !== 'choice' || !q.text || !R.keyboardHints) return null;
+    const n = blankCount(q.text);
+    if (!n) return null;
+    const parts = n > 1 ? q.answer.split(' / ') : [q.answer];
+    if (parts.length !== n) return null;
+    const { LEMMAS, NO_HINT } = R.keyboardHints;
+    const hasHint = /\(/.test(q.text);
+    const hints = [];
+    for (const p of parts) {
+      if (hasHint || NO_HINT.has(p.toLowerCase())) { hints.push(''); continue; }
+      const lemma = LEMMAS[p.split(' ').pop()];
+      if (!lemma) return null;
+      hints.push(lemma);
+    }
+    // L'indice serait la réponse (« Je vais ___ (inviter) ») : on affiche le début du mot
+    // commun à toutes les propositions et l'enfant tape la terminaison (« chass___ » → « er »).
+    let stem = '';
+    if (n === 1 && hints[0] && hints[0] === parts[0].toLowerCase()) {
+      stem = q.options.reduce((p, o) => { while (!o.startsWith(p)) p = p.slice(0, -1); return p; }, q.options[0]);
+      if (stem.length < 3 || stem === parts[0]) return null;
+      parts[0] = parts[0].slice(stem.length);
+      hints[0] = '';
+    }
+    let i = 0;
+    const text = q.text.replace(/___/g, () => { const h = hints[i++]; return h ? `${BLANK} (${h})` : stem + BLANK; });
+    return {
+      type: 'fill', prompt: q.prompt || (hints.some(Boolean) ? 'Écris le mot qui manque (au bon temps, bien accordé)' : 'Écris le mot qui manque'),
+      text, answers: parts, explain: q.explain, say: q.say, keyboard: true,
+    };
+  }
+
+  R.questions = { choice, fill, errors, sort, match, parseErrors, blankCount, BLANK, toKeyboard };
 })();
 
 </script>
@@ -1798,12 +1889,18 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
     nextQuestion();
   }
 
+  // Question telle qu'elle s'affiche : en mode clavier, les phrases à trou se tapent.
+  function shownQuestion() {
+    const { q } = state.list[state.i];
+    return (R.save.keyboard && R.questions.toKeyboard(q)) || q;
+  }
+
   function nextQuestion() {
     const card = document.querySelector('.q-card');
     const fb = document.querySelector('.feedback');
     fb.hidden = true;
     fb.className = 'feedback';
-    const { q } = state.list[state.i];
+    const q = shownQuestion();
     document.querySelectorAll('.paw').forEach((p, i) => p.classList.toggle('current', i === state.i));
     card.className = `q-card type-${q.type}`;
     card.innerHTML = '<div class="q-num"></div><div class="q-body"></div>';
@@ -1988,8 +2085,9 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
         </details>` : ''}
         <div class="result-actions">
           ${wrong.length ? `<button class="btn primary big again" type="button">${goLabel(ex, { kind: 'retry', pending: wrong })}</button>` : ''}
+          <button class="btn other ${wrong.length ? '' : 'primary big'}" type="button">📚 Une autre leçon</button>
           <button class="btn sheet-btn" type="button">📖 Relire la fiche</button>
-          <button class="btn home ${wrong.length ? '' : 'primary'}" type="button">${affordable ? '🛍️ Boutique' : '🏠 Ma maison'}</button>
+          <button class="btn home" type="button">${affordable ? '🛍️ Boutique' : '🏠 Ma maison'}</button>
         </div>
       </div>`);
 
@@ -2016,6 +2114,12 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
     const again = document.querySelector('.again');
     if (again) again.addEventListener('click', () => startQuiz(ex.id));
     document.querySelector('.sheet-btn').addEventListener('click', () => showSheet(ex.id));
+    // Retour au chemin des leçons, centré sur celle qu'on vient de faire.
+    document.querySelector('.other').addEventListener('click', () => {
+      ui.go('lessons');
+      const node = document.querySelector(`.path-node[data-id="${CSS.escape(ex.id)}"]`);
+      if (node) { node.scrollIntoView({ block: 'center' }); node.classList.add('just-done'); }
+    });
     document.querySelector('.home').addEventListener('click', () => {
       document.body.classList.remove('in-lesson');
       ui.go(affordable ? 'shop' : 'house');
@@ -2037,7 +2141,7 @@ textarea { font-family: ui-monospace, monospace; font-size: .75em; resize: verti
   R.lesson = {
     init, showSheet, startQuiz, status, REWARD, PER_SESSION, REST_DAYS,
     // Utilisé par les tests automatiques (tools/smoke.mjs).
-    currentQuestion: () => (state && state.list[state.i] ? state.list[state.i].q : null),
+    currentQuestion: () => (state && state.list[state.i] ? shownQuestion() : null),
   };
 })();
 
@@ -2532,53 +2636,388 @@ ReviFun.registerItem({
       <path d="${star(4, 38, 3)}" fill="#fff3b0"/>`,
   });
 
-  // La surprise : un dragon d'or qui ondule dans le ciel du jardin.
-  const body = [
-    [[60, 100], [110, 30], [180, 155], [245, 90]],
-    [[245, 90], [305, 25], [360, 155], [430, 75]],
+  // Le trésor ultime : Ryū, un dragon d'or majestueux qui ondule dans le ciel du jardin,
+  // une perle magique entre les griffes, entouré de nuages et d'étincelles.
+  const segs = [
+    { b: [[118, 112], [165, 20], [225, 200], [290, 118]], w: 40 },
+    { b: [[290, 118], [345, 35], [405, 195], [462, 110]], w: 35 },
+    { b: [[462, 110], [492, 62], [515, 80], [538, 44]], w: 24 },
   ];
-  const d = `M60 100 C110 30 180 155 245 90 C305 25 360 155 430 75`;
-  const spikes = body.map(seg => Array.from({ length: 8 }, (_, i) => {
-    const p = bezier(seg, 0.08 + i * 0.12);
-    let nx = -p.ty, ny = p.tx;
-    if (ny > 0) { nx = -nx; ny = -ny; }   // toujours du côté du dos (vers le haut)
-    const b = (k, s) => `${(p.x + nx * k + p.tx * s).toFixed(1)},${(p.y + ny * k + p.ty * s).toFixed(1)}`;
-    return `<path d="M${b(10, -6)} L${b(24, 0)} L${b(10, 6)} Z" fill="#d62828"/>`;
+  const f1 = n => n.toFixed(1);
+  // Point décalé perpendiculairement à la courbe (k > 0 : côté ventre, k < 0 : côté dos).
+  const off = (b, t, k) => { const p = bezier(b, t); return { x: p.x - p.ty * k, y: p.y + p.tx * k, p }; };
+  const line = (b, k, n = 24) => 'M' + Array.from({ length: n + 1 }, (_, i) => {
+    const q = off(b, i / n, k); return `${f1(q.x)} ${f1(q.y)}`;
+  }).join(' L');
+  const bodyD = segs.map((s, i) => `${i ? '' : `M${s.b[0].join(' ')} `}C${s.b.slice(1).map(p => p.join(' ')).join(' ')}`).join(' ');
+  // Flamme (crinière, piquants, barbe) : base en (x, y), pointe dans la direction ang (degrés).
+  const flame = (x, y, ang, len, w, c1 = '#d62828', c2 = '#f77f00') =>
+    `<g transform="translate(${f1(x)} ${f1(y)}) rotate(${f1(ang + 90)})">
+      <path d="M${-w} 0 Q${-w} ${-len * .55} ${w * .3} ${-len} Q${w * .1} ${-len * .5} ${w} 0 Z" fill="${c1}"/>
+      <path d="M${-w * .45} 0 Q${-w * .4} ${-len * .4} ${w * .2} ${-len * .62} Q${w * .1} ${-len * .3} ${w * .45} 0 Z" fill="${c2}"/></g>`;
+  const deg = (x, y) => Math.atan2(y, x) * 180 / Math.PI;
+  const spikes = segs.map(({ b, w }, si) => Array.from({ length: si === 2 ? 4 : 7 }, (_, i) => {
+    const t = (si === 2 ? 0.1 : 0.06) + i * (si === 2 ? 0.2 : 0.14);
+    const q = off(b, t, -w * 0.42), p = q.p;
+    // vers le dos, un peu penché vers la queue
+    return flame(q.x, q.y, deg(p.ty + p.tx * 0.6, -p.tx + p.ty * 0.6), (i % 2 ? 16 : 24) * w / 40, 7 * w / 40);
   }).join('')).join('');
-  const claw = (seg, t) => {
-    const p = bezier(seg, t);
-    const x = p.x.toFixed(1), y = (p.y + 8).toFixed(1);
-    return `<path d="M${x} ${y} l-4 18 M${x} ${y} l2 18" stroke="#e9a825" stroke-width="7" stroke-linecap="round"/>
-      <path d="M${(+x - 10).toFixed(1)} ${(+y + 22).toFixed(1)} l6 -4 l3 6 l3 -6 l6 4" stroke="#b07d12" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
+  const belly = segs.map(({ b, w }) => `
+      <path d="${line(b, w * 0.24)}" stroke="#fff3b0" stroke-width="${f1(w * 0.42)}" fill="none" stroke-linecap="round"/>
+      <path d="${line(b, w * 0.24)}" stroke="#e9a825" stroke-width="${f1(w * 0.42)}" fill="none" stroke-dasharray="2 ${f1(w / 6)}"/>`).join('');
+  const scales = segs.map(({ b, w }) => Array.from({ length: 12 }, (_, i) => {
+    const t = 0.04 + i * 0.08;
+    return [-0.1, -0.3].map((k, j) => {
+      const q = off(b, t + j * 0.04, w * k), p = q.p, r = w * 0.09;
+      return `<path d="M${f1(q.x - p.tx * r)} ${f1(q.y - p.ty * r)} q${f1(-p.ty * r * 1.6 + p.tx * r)} ${f1(p.tx * r * 1.6 + p.ty * r)} ${f1(p.tx * r * 2)} ${f1(p.ty * r * 2)}" stroke="#d99a1e" stroke-width="2" fill="none" stroke-linecap="round"/>`;
+    }).join('');
+  }).join('')).join('');
+  // Patte : de la base (ventre) vers (fx, fy), avec 3 griffes.
+  const leg = (b, t, w, fx, fy, back = false) => {
+    const q = off(b, t, w * 0.25);
+    const mx = (q.x + fx) / 2 + (fy - q.y) * 0.25, my = (q.y + fy) / 2 - (fx - q.x) * 0.25;
+    const a = Math.atan2(fy - my, fx - mx);
+    const claws = [-0.7, 0, 0.7].map(da => {
+      const c = a + da;
+      return `<path d="M${f1(fx)} ${f1(fy)} q${f1(Math.cos(c) * 9)} ${f1(Math.sin(c) * 9)} ${f1(Math.cos(c + 0.6) * 13)} ${f1(Math.sin(c + 0.6) * 13)}" stroke="#fff8e1" stroke-width="3.5" fill="none" stroke-linecap="round"/>`;
+    }).join('');
+    const col = back ? '#e0ad2e' : '#f6c443';
+    return `<path d="M${f1(q.x)} ${f1(q.y)} Q${f1(mx)} ${f1(my)} ${f1(fx)} ${f1(fy)}" stroke="#b07d12" stroke-width="16" fill="none" stroke-linecap="round"/>
+      <path d="M${f1(q.x)} ${f1(q.y)} Q${f1(mx)} ${f1(my)} ${f1(fx)} ${f1(fy)}" stroke="${col}" stroke-width="11" fill="none" stroke-linecap="round"/>
+      ${flame(mx, my, deg(mx - q.x, my - q.y) + 140, 14, 5)}
+      ${claws}`;
   };
+  const cloud = (x, y, s, cls = '') => `<g class="ryu-cloud${cls}" transform="translate(${x} ${y}) scale(${s})">
+      <path d="M-46 10 Q-50 -6 -32 -8 Q-30 -26 -10 -22 Q0 -38 18 -26 Q38 -30 38 -10 Q54 -8 48 10 Z" fill="#e3f0fa"/>
+      <path d="M-46 10 Q-48 -2 -36 -4 Q-30 -20 -12 -16 Q0 -30 16 -20 Q34 -24 34 -6 Q48 -4 44 10 Z" fill="#fff"/>
+      <path d="M-30 2 q6 -6 12 0 M4 -6 q6 -7 13 0" stroke="#bcd7ec" stroke-width="2.5" fill="none" stroke-linecap="round"/></g>`;
+  const sparkle = (x, y, r, c, delay) => `<path class="ryu-sparkle" style="animation-delay:${delay}s" d="M${x} ${y - r} Q${x} ${y} ${x + r} ${y} Q${x} ${y} ${x} ${y + r} Q${x} ${y} ${x - r} ${y} Q${x} ${y} ${x} ${y - r} Z" fill="${c}"/>`;
+  const [s1, s2, s3] = segs;
 
   ReviFun.registerItem({
-    id: 'ryu', name: 'Ryū, le dragon d\'or', desc: 'Le gardien légendaire du jardin. Il ondule dans le ciel… Le trésor ultime !',
-    room: 'jardin', price: 1500, vb: [450, 175], x: 296, y: 20, w: 380, z: 0.5,
+    id: 'ryu', name: 'Ryū, le dragon d\'or', desc: 'Le gardien légendaire du jardin, avec sa perle magique. Le trésor ultime !',
+    room: 'jardin', price: 1500, vb: [560, 230], x: 282, y: 24, w: 420, z: 0.5,
     requires: { stars: 20 },
     svg: `
+      ${cloud(220, 196, 1.1, ' ryu-cloud-b')}${cloud(530, 120, 0.7, ' ryu-cloud-b')}
       <g class="ryu">
+        ${leg(s2.b, 0.62, s2.w, 418, 196, true)}
+        ${leg(s1.b, 0.62, s1.w, 236, 196, true)}
         ${spikes}
-        ${claw(body[0], 0.55)}${claw(body[1], 0.5)}
-        <path d="${d}" stroke="#b07d12" stroke-width="30" fill="none" stroke-linecap="round"/>
-        <path d="${d}" stroke="#f6c443" stroke-width="24" fill="none" stroke-linecap="round"/>
-        <path d="${d}" stroke="#fff3b0" stroke-width="8" fill="none" stroke-dasharray="7 5"/>
-        <path d="M430 75 q14 -20 10 -40 q-6 14 -16 18 q8 -18 -2 -34 q-4 20 -14 30 q2 -12 -6 -20 q0 22 10 40 Z" fill="#d62828"/>
-        <path d="M70 80 q-6 -30 14 -46 q-2 16 6 22 q4 -22 22 -28 q-10 18 -4 34 Z" fill="#d62828"/>
-        <ellipse cx="62" cy="96" rx="26" ry="19" fill="#f6c443" stroke="#b07d12" stroke-width="3"/>
-        <ellipse cx="38" cy="104" rx="18" ry="11" fill="#f6c443" stroke="#b07d12" stroke-width="3"/>
-        <circle cx="26" cy="100" r="2.5" fill="#7a4b00"/>
-        <path d="M24 112 q12 4 26 -2" stroke="#7a4b00" stroke-width="2.5" fill="none"/>
-        <path d="M66 80 q4 -22 22 -32 M56 80 q-2 -20 10 -34" stroke="#8a5a00" stroke-width="5" fill="none" stroke-linecap="round"/>
-        <ellipse cx="60" cy="90" rx="6" ry="7" fill="#fff"/>
-        <circle cx="58" cy="91" r="3.5" fill="#2b2b2b"/>
-        <circle cx="57" cy="89" r="1.2" fill="#fff"/>
-        <path d="M30 108 q-26 4 -26 30 q0 12 10 14 M34 96 q-20 -20 -6 -40" stroke="#b07d12" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-        <circle cx="44" cy="146" r="11" fill="#bde0fe" stroke="#fff" stroke-width="2"/>
-        <circle cx="40" cy="142" r="3.5" fill="#fff"/>
-        <path d="M34 122 l8 14 M52 122 l-4 14" stroke="#e9a825" stroke-width="6" stroke-linecap="round"/>
-      </g>`,
+        ${flame(538, 44, -30, 34, 12)}${flame(538, 44, 20, 30, 10)}${flame(538, 44, -80, 26, 9)}
+        ${segs.map(({ b, w }, i) => `<path d="M${b[0].join(' ')} C${b.slice(1).map(p => p.join(' ')).join(' ')}" stroke="#b07d12" stroke-width="${w + 7}" fill="none" stroke-linecap="round"/>`).join('')}
+        ${segs.map(({ b, w }) => `<path d="M${b[0].join(' ')} C${b.slice(1).map(p => p.join(' ')).join(' ')}" stroke="#f6c443" stroke-width="${w}" fill="none" stroke-linecap="round"/>`).join('')}
+        ${scales}
+        ${belly}
+        ${segs.map(({ b, w }) => `<path d="${line(b, -w * 0.3)}" stroke="#fff8d6" stroke-width="${f1(w * 0.12)}" fill="none" stroke-linecap="round" opacity=".8"/>`).join('')}
+        ${leg(s2.b, 0.3, s2.w, 352, 186)}
+        ${leg(s1.b, 0.32, s1.w, 186, 180)}
+        ${flame(106, 82, -30, 40, 12)}${flame(110, 96, 5, 38, 12)}${flame(104, 110, 40, 32, 11)}${flame(96, 72, -70, 34, 11)}
+        <path d="M92 74 q6 -28 32 -44 M110 46 q-4 -14 4 -24 M101 58 q-14 -6 -16 -22" stroke="#8a5a00" stroke-width="7" fill="none" stroke-linecap="round"/>
+        <path d="M92 74 q6 -28 32 -44 M110 46 q-4 -14 4 -24 M101 58 q-14 -6 -16 -22" stroke="#c9922a" stroke-width="3" fill="none" stroke-linecap="round"/>
+        ${flame(54, 128, 95, 24, 8)}${flame(68, 128, 80, 20, 7)}
+        <path d="M24 110 Q48 146 86 120 L80 108 Z" fill="#7a1d1d"/>
+        <path d="M44 126 q12 8 24 -2 q-12 -2 -24 2 Z" fill="#ff8fab"/>
+        <path d="M22 112 Q50 150 88 120 Q56 136 30 116 Z" fill="#f6c443" stroke="#b07d12" stroke-width="3" stroke-linejoin="round"/>
+        <ellipse cx="86" cy="94" rx="32" ry="27" fill="#f6c443" stroke="#b07d12" stroke-width="3"/>
+        <path d="M18 104 Q14 84 40 84 Q64 82 80 96 L80 112 Q50 116 24 112 Q16 110 18 104 Z" fill="#f6c443" stroke="#b07d12" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M26 112 l4 8 l4 -7 M40 114 l3 7 l3 -6 M62 114 l3 7 l3 -7" fill="#fff" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+        <ellipse cx="28" cy="94" rx="9" ry="7" fill="#f6c443" stroke="#b07d12" stroke-width="2.5"/>
+        <ellipse cx="26" cy="95" rx="2.5" ry="2" fill="#7a4b00"/>
+        <path d="M44 90 q14 -6 26 0" stroke="#fff3b0" stroke-width="4" fill="none" stroke-linecap="round" opacity=".8"/>
+        <ellipse cx="94" cy="108" rx="9" ry="5.5" fill="#ffafcc" opacity=".8"/>
+        <path d="M60 74 Q76 62 94 72" stroke="#d62828" stroke-width="6" fill="none" stroke-linecap="round"/>
+        <ellipse cx="78" cy="87" rx="12" ry="13" fill="#fff" stroke="#b07d12" stroke-width="2"/>
+        <circle cx="75" cy="89" r="8" fill="#2b2b2b"/>
+        <circle cx="72" cy="85" r="3" fill="#fff"/>
+        <circle cx="78" cy="93" r="1.5" fill="#fff"/>
+        <g class="ryu-whisker">
+          <path d="M22 92 q-18 -8 -14 -32 q3 -14 16 -10" stroke="#b07d12" stroke-width="4" fill="none" stroke-linecap="round"/>
+          <path d="M22 92 q-18 -8 -14 -32 q3 -14 16 -10" stroke="#f6c443" stroke-width="2" fill="none" stroke-linecap="round"/>
+        </g>
+        <g class="ryu-whisker ryu-whisker-b">
+          <path d="M20 100 q-20 6 -16 32 q3 14 16 10" stroke="#b07d12" stroke-width="4" fill="none" stroke-linecap="round"/>
+          <path d="M20 100 q-20 6 -16 32 q3 14 16 10" stroke="#f6c443" stroke-width="2" fill="none" stroke-linecap="round"/>
+        </g>
+        <circle class="ryu-glow" cx="44" cy="176" r="30" fill="#cfe9ff" opacity=".6"/>
+        <circle cx="44" cy="176" r="19" fill="#5fa8d3" stroke="#fff" stroke-width="2.5"/>
+        <circle cx="44" cy="176" r="13" fill="#bde0fe"/>
+        <circle cx="38" cy="170" r="5" fill="#fff"/>
+        ${leg(s1.b, 0.05, s1.w, 58, 168)}
+      </g>
+      ${cloud(380, 206, 1.25)}${cloud(120, 210, 0.8)}
+      ${sparkle(30, 30, 9, '#fff', 0)}${sparkle(200, 24, 7, '#fff3b0', 0.6)}${sparkle(330, 18, 10, '#fff', 1.2)}
+      ${sparkle(470, 190, 8, '#fff3b0', 0.3)}${sparkle(150, 140, 6, '#fff', 0.9)}${sparkle(520, 14, 7, '#fff', 1.5)}
+      ${sparkle(12, 150, 7, '#fff3b0', 1.8)}${sparkle(300, 150, 6, '#fff', 2.1)}`,
   });
+})();
+
+</script>
+<script>/* data/items-chambre.js */
+/* Mochi & les Mots — objets de la chambre (pièce débloquée par la « Porte de la chambre »).
+ * Même format que data/items.js. Ne jamais renommer ni supprimer un `id`.
+ */
+(function () {
+  'use strict';
+  const R = ReviFun;
+  // Étincelle à 4 branches.
+  const spark = (x, y, r) => `M${x} ${y - r} Q${x} ${y} ${x + r} ${y} Q${x} ${y} ${x} ${y + r} Q${x} ${y} ${x - r} ${y} Q${x} ${y} ${x} ${y - r} Z`;
+
+  // La clé de la pièce : une fusuma peinte (vagues et soleil rouge).
+  R.registerItem({
+    id: 'porte-chambre', name: 'Porte de la chambre', desc: 'Elle fait glisser… une pièce rien qu\'à toi : la chambre !',
+    room: 'chambre', price: 1000, vb: [160, 280], x: 36, y: 58, w: 150, z: 1,
+    svg: `
+      <rect x="0" y="0" width="160" height="280" rx="4" fill="#6f4529"/>
+      <rect x="8" y="8" width="70" height="264" fill="#fffaf0"/>
+      <rect x="82" y="8" width="70" height="264" fill="#fffaf0"/>
+      <circle cx="104" cy="92" r="26" fill="#e63946"/>
+      <path d="M8 120 Q30 104 52 118 Q66 128 78 116 L78 272 L8 272 Z" fill="#bde0fe"/>
+      <path d="M82 132 Q104 114 126 130 Q140 140 152 128 L152 272 L82 272 Z" fill="#bde0fe"/>
+      <path d="M8 160 Q30 140 50 158 Q62 170 78 156 L78 272 L8 272 Z M82 168 Q102 150 124 166 Q138 178 152 164 L152 272 L82 272 Z" fill="#5fa8d3"/>
+      <path d="M8 210 Q34 188 56 206 Q68 216 78 206 L78 272 L8 272 Z M82 214 Q108 194 128 212 Q140 222 152 210 L152 272 L82 272 Z" fill="#3a86b4"/>
+      <path d="M14 156 q8 -8 16 0 q8 -8 16 0 M90 164 q8 -8 16 0 q8 -8 16 0 M20 204 q8 -8 16 0 M96 210 q8 -8 16 0 q8 -8 16 0" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <path d="M20 40 q10 -6 20 0 M30 52 q8 -5 16 0 M110 34 q10 -6 20 0" stroke="#d4a373" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      <rect x="78" y="8" width="4" height="264" fill="#a0673a"/>
+      <ellipse cx="66" cy="150" rx="5" ry="9" fill="#d4a373" stroke="#6f4529" stroke-width="2"/>
+      <ellipse cx="94" cy="150" rx="5" ry="9" fill="#d4a373" stroke="#6f4529" stroke-width="2"/>
+      <rect x="0" y="0" width="160" height="8" fill="#8b5e3c"/><rect x="0" y="272" width="160" height="8" fill="#8b5e3c"/>`,
+  });
+
+  R.registerItem({
+    id: 'guirlande', name: 'Guirlande lumineuse', desc: 'Des petites lumières qui clignotent. Ambiance soirée pyjama garantie.',
+    room: 'chambre', price: 70, vb: [720, 60], x: 40, y: 36, w: 720, z: 1,
+    svg: (() => {
+      const cols = ['#ffafcc', '#f6c443', '#52b788', '#5fa8d3', '#e63946', '#cdb4db'];
+      const pts = Array.from({ length: 23 }, (_, i) => { const x = 16 + i * 31; return [x, 14 + 22 * Math.sin((i % 6) * Math.PI / 6) ** 2]; });
+      return `<path d="M0 8 Q180 56 360 8 Q540 56 720 8" stroke="#2b2b2b" stroke-width="2" fill="none" opacity=".7"/>
+        ${pts.map(([x], i) => {
+          const t = x / 720, k = (t * 2) % 1, y = 8 + 48 * k * (1 - k) * 2 * (1 - 0.0);
+          return `<rect x="${x - 2}" y="${y.toFixed(1)}" width="4" height="5" fill="#6b6b6b"/>
+            <ellipse class="bulb" style="animation-delay:${(i % 4) * 0.4}s" cx="${x}" cy="${(y + 12).toFixed(1)}" rx="6" ry="8" fill="${cols[i % cols.length]}"/>
+            <ellipse cx="${x - 2}" cy="${(y + 9).toFixed(1)}" rx="2" ry="3" fill="#fff" opacity=".7"/>`;
+        }).join('')}`;
+    })(),
+  });
+
+  R.registerItem({
+    id: 'poster-chat', name: 'Affiche « Chat de l\'espace »', desc: 'Le premier chat sur la Lune. Il a planté une croquette.',
+    room: 'chambre', price: 45, vb: [100, 130], x: 630, y: 86, w: 90, z: 1,
+    svg: `
+      <rect x="0" y="0" width="100" height="130" rx="4" fill="#fffaf0" stroke="#d4a373" stroke-width="3"/>
+      <rect x="8" y="8" width="84" height="114" fill="#22305c"/>
+      <circle cx="72" cy="30" r="12" fill="#f6ead2"/><circle cx="68" cy="27" r="3" fill="#e2d3b4"/><circle cx="76" cy="34" r="2" fill="#e2d3b4"/>
+      <path d="${spark(22, 24, 4)} ${spark(40, 16, 3)} ${spark(84, 60, 3)} ${spark(18, 70, 3)}" fill="#fff3b0"/>
+      <circle cx="48" cy="74" r="24" fill="#bde0fe" opacity=".5" stroke="#fff" stroke-width="3"/>
+      <path d="M34 66 L36 52 L44 60 Z M62 66 L60 52 L52 60 Z" fill="#f4a261"/>
+      <ellipse cx="48" cy="72" rx="16" ry="13" fill="#f4a261"/>
+      <circle cx="42" cy="70" r="2.5" fill="#2b2b2b"/><circle cx="54" cy="70" r="2.5" fill="#2b2b2b"/>
+      <path d="M45 77 q3 3 6 0" stroke="#2b2b2b" stroke-width="1.5" fill="none"/>
+      <rect x="32" y="96" width="32" height="20" rx="8" fill="#fff"/>
+      <rect x="40" y="100" width="16" height="8" rx="2" fill="#e63946"/>
+      <path d="M24 100 L36 92 L40 108 Z" fill="#e63946"/><path d="M72 100 L60 92 L56 108 Z" fill="#e63946"/>`,
+  });
+
+  // Le trésor de la chambre : une fenêtre ronde sur un ciel de nuit vivant.
+  R.registerItem({
+    id: 'fenetre-etoiles', name: 'Fenêtre sur les étoiles', desc: 'Aurore, étoiles filantes et le lapin de la Lune qui fait des mochis. Le trésor de la chambre !',
+    room: 'chambre', price: 1500, vb: [300, 240], x: 226, y: 46, w: 332, z: 1,
+    requires: { stars: 30 },
+    svg: (() => {
+      const stars = [[34, 30, 3], [96, 40, 3], [130, 70, 2.5], [210, 44, 3], [240, 90, 4], [70, 120, 3], [190, 130, 2.5], [250, 150, 3], [110, 160, 2.5], [160, 34, 2]];
+      // Constellation du chat : une tête avec deux oreilles.
+      const cat = [[104, 112], [118, 92], [128, 104], [146, 104], [156, 92], [168, 112], [158, 132], [114, 132]];
+      return `
+      <rect x="0" y="0" width="300" height="240" rx="12" fill="#6f4529"/>
+      <rect x="12" y="12" width="276" height="216" rx="8" fill="#1d2b53"/>
+      <path d="M12 90 Q80 40 150 80 Q220 120 288 60 L288 110 Q220 160 150 120 Q80 84 12 130 Z" fill="#52b788" opacity=".35" class="aurore"/>
+      <path d="M12 120 Q90 80 160 110 Q230 140 288 100 L288 130 Q220 170 150 140 Q80 112 12 150 Z" fill="#ffafcc" opacity=".3" class="aurore aurore-b"/>
+      ${stars.map(([x, y, r], i) => `<path class="etoile" style="animation-delay:${(i * 0.37).toFixed(2)}s" d="${spark(x, y, r * 2)}" fill="#fff8d6"/>`).join('')}
+      <path d="M${cat.map(p => p.join(' ')).join(' L')} Z" stroke="#bde0fe" stroke-width="1.5" fill="none" opacity=".7"/>
+      ${cat.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="#fff"/>`).join('')}
+      <circle cx="226" cy="186" r="2" fill="#fff"/><circle cx="244" cy="186" r="2" fill="#fff"/>
+      <g class="planete">
+        <circle cx="58" cy="62" r="14" fill="#f4a261"/>
+        <path d="M46 56 q12 -4 24 2 M45 66 q12 4 26 -1" stroke="#e76f51" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <ellipse cx="58" cy="62" rx="26" ry="7" fill="none" stroke="#ffd6a5" stroke-width="3" transform="rotate(-18 58 62)"/>
+        <path d="M44 58 a14 14 0 0 1 28 0" fill="#f4a261" transform="rotate(-18 58 62)"/>
+      </g>
+      <circle cx="222" cy="64" r="34" fill="#fff3b0" opacity=".25" class="lune-halo"/>
+      <circle cx="222" cy="64" r="26" fill="#fff3b0"/>
+      <circle cx="210" cy="56" r="4" fill="#f6e3a0"/><circle cx="234" cy="74" r="3" fill="#f6e3a0"/>
+      <path d="M214 76 q-2 -10 2 -14 q1 -9 3 -10 q2 2 0 10 q3 -6 5 -6 q1 3 -3 9 q6 2 6 9 q0 4 -4 4 Z" fill="#cdb4db"/>
+      <path d="M228 78 l8 -8 M232 80 l-2 -10" stroke="#a0673a" stroke-width="2" stroke-linecap="round"/>
+      <ellipse cx="231" cy="80" rx="6" ry="3" fill="#a0673a"/>
+      <g class="filante">
+        <path d="M200 40 L240 14" stroke="#fff3b0" stroke-width="3" stroke-linecap="round" opacity=".6"/>
+        <path d="${spark(200, 40, 7)}" fill="#fff"/>
+      </g>
+      <path d="M12 196 Q40 176 70 192 Q96 170 130 190 Q160 176 190 194 Q230 172 260 190 Q276 182 288 188 L288 228 L12 228 Z" fill="#14203f"/>
+      <path d="M40 186 l0 -14 l6 0 l0 14 M44 172 l-6 -6 l14 0 Z" fill="#14203f"/>
+      <rect x="146" y="12" width="8" height="216" fill="#8b5e3c"/>
+      <rect x="12" y="116" width="276" height="6" fill="#8b5e3c"/>
+      <rect x="0" y="224" width="300" height="16" rx="4" fill="#8b5e3c"/>
+      <rect x="6" y="226" width="288" height="4" fill="#a0673a"/>`;
+    })(),
+  });
+
+  R.registerItem({
+    id: 'bureau', name: 'Bureau des devoirs', desc: 'Pour réviser comme une pro… avec un chat assis sur le cahier.',
+    room: 'chambre', price: 130, vb: [200, 140], x: 576, y: 250, w: 190, z: 2,
+    svg: `
+      <rect x="10" y="60" width="180" height="16" rx="4" fill="#a0673a"/>
+      <rect x="10" y="72" width="180" height="6" fill="#6f4529"/>
+      <rect x="20" y="78" width="16" height="60" fill="#8b5e3c"/><rect x="164" y="78" width="16" height="60" fill="#8b5e3c"/>
+      <rect x="40" y="78" width="120" height="30" fill="#8b5e3c"/>
+      <rect x="44" y="82" width="54" height="22" rx="2" fill="#a0673a"/><rect x="102" y="82" width="54" height="22" rx="2" fill="#a0673a"/>
+      <circle cx="71" cy="93" r="3" fill="#f6c443"/><circle cx="129" cy="93" r="3" fill="#f6c443"/>
+      <path d="M40 58 L70 50 L100 58 L100 62 L40 62 Z" fill="#fffaf0" stroke="#d4a373" stroke-width="1.5"/>
+      <path d="M70 50 L70 60" stroke="#d4a373" stroke-width="1.5"/>
+      <path d="M46 56 l18 -4 M76 52 l18 4" stroke="#5fa8d3" stroke-width="1.5"/>
+      <rect x="120" y="22" width="14" height="38" fill="#e63946"/><rect x="134" y="28" width="12" height="32" fill="#52b788"/>
+      <rect x="146" y="18" width="16" height="42" fill="#5fa8d3"/><rect x="162" y="30" width="10" height="30" fill="#f6c443" transform="rotate(10 167 60)"/>
+      <rect x="20" y="32" width="16" height="28" rx="3" fill="#ffafcc"/>
+      <path d="M24 32 l-2 -16 M28 32 l2 -20 M32 32 l4 -14" stroke="#2b2b2b" stroke-width="3" stroke-linecap="round"/>
+      <path d="M22 16 l0 -4 M30 12 l0 -4" stroke="#f6c443" stroke-width="3" stroke-linecap="round"/>`,
+  });
+
+  R.registerItem({
+    id: 'reveil-chat', name: 'Réveil-chat', desc: 'Il miaule à 7 h. Pas de bouton « encore 5 minutes ».',
+    room: 'chambre', price: 20, vb: [50, 56], x: 700, y: 268, w: 38, z: 3,
+    svg: `
+      <path d="M8 18 L10 2 L20 12 Z M42 18 L40 2 L30 12 Z" fill="#e63946"/>
+      <circle cx="25" cy="28" r="20" fill="#e63946"/>
+      <circle cx="25" cy="28" r="15" fill="#fffaf0"/>
+      <path d="M25 28 L25 18 M25 28 L32 31" stroke="#2b2b2b" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M12 50 l-4 6 M38 50 l4 6" stroke="#c1121f" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="19" cy="38" r="1.5" fill="#ffafcc"/><circle cx="31" cy="38" r="1.5" fill="#ffafcc"/>`,
+  });
+
+  R.registerItem({
+    id: 'andon', name: 'Lampe andon', desc: 'Une lumière toute douce pour lire sous la couette.',
+    room: 'chambre', price: 60, vb: [60, 120], x: 522, y: 290, w: 62, z: 3,
+    svg: `
+      <ellipse class="andon-glow" cx="30" cy="54" rx="30" ry="40" fill="#fff3b0" opacity=".45"/>
+      <rect x="10" y="20" width="40" height="70" rx="3" fill="#fff8d6" stroke="#6f4529" stroke-width="4"/>
+      <path d="M10 43 L50 43 M10 66 L50 66 M30 20 L30 90" stroke="#6f4529" stroke-width="2"/>
+      <rect x="6" y="14" width="48" height="8" rx="2" fill="#6f4529"/>
+      <path d="M14 90 L10 116 M46 90 L50 116" stroke="#6f4529" stroke-width="5" stroke-linecap="round"/>
+      <rect x="10" y="104" width="40" height="4" fill="#6f4529"/>`,
+  });
+
+  R.registerItem({
+    id: 'tapis-nuage', name: 'Tapis nuage', desc: 'Tout doux, tout blanc. Comme marcher sur un mochi.',
+    room: 'chambre', price: 80, vb: [260, 70], x: 76, y: 440, w: 220, z: 1,
+    svg: `
+      <path d="M20 60 Q0 50 14 34 Q14 14 44 16 Q60 0 92 8 Q120 -2 150 8 Q186 0 206 16 Q240 14 244 34 Q262 48 240 60 Z" fill="#bcd7ec"/>
+      <path d="M24 56 Q6 48 18 34 Q20 18 46 20 Q62 6 92 12 Q120 4 150 12 Q184 6 204 20 Q234 18 238 34 Q254 46 236 56 Z" fill="#f4f9ff"/>
+      <path d="M60 36 q8 -8 16 0 M120 30 q8 -8 16 0 M180 38 q8 -8 16 0" stroke="#cfe3f3" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+  });
+
+  R.registerItem({
+    id: 'futon', name: 'Futon douillet', desc: 'Une couette à fleurs de sakura. Mochi l\'a déjà adopté.',
+    room: 'chambre', price: 160, vb: [300, 110], x: 236, y: 380, w: 290, z: 2,
+    svg: `
+      <rect x="4" y="40" width="292" height="66" rx="10" fill="#e8dcc4"/>
+      <rect x="4" y="34" width="292" height="62" rx="10" fill="#fffaf0"/>
+      <rect x="16" y="30" width="70" height="34" rx="14" fill="#fff" stroke="#e8dcc4" stroke-width="2"/>
+      <path d="M30 44 q20 -6 40 0" stroke="#e8dcc4" stroke-width="2" fill="none"/>
+      <path d="M96 34 L292 34 Q296 34 296 44 L296 96 Q296 100 290 100 L96 100 Z" fill="#ffafcc"/>
+      <path d="M96 34 L292 34 Q296 34 296 44 L296 52 L96 52 Z" fill="#ffc8dd"/>
+      <rect x="96" y="34" width="12" height="66" fill="#f48fb1"/>
+      ${[[140, 72], [190, 86], [240, 70], [270, 90], [160, 92], [215, 62]].map(([x, y]) => `
+        <g transform="translate(${x} ${y})">${[0, 72, 144, 216, 288].map(a => `<ellipse cx="0" cy="-5" rx="3.5" ry="5" fill="#fff" transform="rotate(${a})"/>`).join('')}<circle r="2.2" fill="#f6c443"/></g>`).join('')}`,
+  });
+
+  R.registerItem({
+    id: 'pouf-poire', name: 'Pouf poire', desc: 'On s\'enfonce dedans et on ne veut plus jamais en sortir.',
+    room: 'chambre', price: 110, vb: [140, 100], x: 612, y: 412, w: 150, z: 4,
+    svg: `
+      <ellipse cx="70" cy="94" rx="64" ry="6" fill="#000" opacity=".1"/>
+      <path d="M10 88 Q0 50 30 30 Q50 6 78 10 Q120 16 128 56 Q138 88 120 94 L22 94 Q12 94 10 88 Z" fill="#9b8bd6"/>
+      <path d="M30 70 Q40 46 72 44 Q104 46 112 70 Q100 80 70 80 Q42 80 30 70 Z" fill="#7f6fc4"/>
+      <path d="M30 34 Q44 18 64 16" stroke="#c8bff0" stroke-width="7" fill="none" stroke-linecap="round" opacity=".8"/>
+      <path d="M70 12 q-4 -8 4 -10 q6 2 0 10" fill="#f6c443"/>
+      <path d="M58 88 q6 -4 12 0 q6 -4 12 0" stroke="#c8bff0" stroke-width="2.5" fill="none" stroke-linecap="round"/>`,
+  });
+
+  R.registerItem({
+    id: 'peluche-lapin', name: 'Peluche lapin', desc: 'Usagi, le lapin câlin. Il garde les secrets.',
+    room: 'chambre', price: 30, vb: [60, 76], x: 252, y: 356, w: 46, z: 3,
+    svg: `
+      <ellipse cx="22" cy="18" rx="7" ry="18" fill="#fff" stroke="#e8dcc4" stroke-width="2"/>
+      <ellipse cx="38" cy="18" rx="7" ry="18" fill="#fff" stroke="#e8dcc4" stroke-width="2"/>
+      <ellipse cx="22" cy="18" rx="3" ry="12" fill="#ffc8dd"/><ellipse cx="38" cy="18" rx="3" ry="12" fill="#ffc8dd"/>
+      <ellipse cx="30" cy="60" rx="20" ry="16" fill="#fff" stroke="#e8dcc4" stroke-width="2"/>
+      <circle cx="30" cy="40" r="16" fill="#fff" stroke="#e8dcc4" stroke-width="2"/>
+      <circle cx="24" cy="38" r="2.2" fill="#2b2b2b"/><circle cx="36" cy="38" r="2.2" fill="#2b2b2b"/>
+      <ellipse cx="20" cy="45" rx="3.5" ry="2" fill="#ffafcc"/><ellipse cx="40" cy="45" rx="3.5" ry="2" fill="#ffafcc"/>
+      <path d="M27 45 q3 3 6 0" stroke="#2b2b2b" stroke-width="1.5" fill="none"/>
+      <path d="M22 54 l8 4 l8 -4 l0 6 l-8 -2 l-8 2 Z" fill="#e63946"/>`,
+  });
+})();
+
+</script>
+<script>/* data/lemmes.js */
+/* Mochi & les Mots — indices du « mode clavier ».
+ *
+ * En mode clavier, une question à choix « phrase à trou » devient une question à taper.
+ * Sans les propositions, il faut savoir quel verbe conjuguer : ce dictionnaire donne,
+ * pour chaque réponse, le mot à afficher entre parenthèses (infinitif ou adjectif au masculin).
+ * Pour une réponse en plusieurs mots (« a eu », « est arrivée »), c'est le dernier mot qui compte.
+ * Les homophones (a/à, et/est, ou/où, c'est/s'est…) n'ont pas besoin d'indice : voir NO_HINT.
+ * Une réponse absente des deux listes garde ses propositions (question à choix normale).
+ */
+(function () {
+  'use strict';
+  const groups = {
+    acheter: 'acheté', allumer: 'allumâmes', aller: 'alla allaient allais allions allâmes allèrent allé allés',
+    amuser: 'amusés', apercevoir: 'aperçus aperçut', apparaître: 'apparut', appeler: 'appela appelé',
+    applaudir: 'applaudirent applaudissait', apprendre: 'apprenaient appris', arriver: 'arriva arrivais arrivait arriviez arrivé arrivée',
+    arroser: 'arrosait', avancer: 'avancions', baigner: 'baignées', bondir: 'bondirent bondit', briller: 'brillaient brillait',
+    brouter: 'broutaient', boire: 'bu burent buvaient buvais bûmes', bâtir: 'bâtîmes', cacher: 'caché', caresser: 'caressais',
+    changer: 'changeâmes', chanter: 'chanta chantaient chantais chantait chantes chanté', chasser: 'chassait chasser chassé',
+    chercher: 'cherchâtes cherché', choisir: 'choisi choisis choisissions choisîmes choisîtes', commencer: 'commencèrent commença commençais commençait',
+    conduire: 'conduit', connaître: 'connais connaissais', construire: 'construisais construisirent construit', content: 'contente',
+    continuer: 'continuas', courir: 'couraient couru coururent courut', crier: 'criaient criais criions', croire: 'crut',
+    cuisiner: 'cuisinait', danser: 'dansèrent dansé', descendre: 'descendue', devenir: 'devinrent devint',
+    dire: 'dis disaient disais disait dit dîmes dîtes', disparaître: 'disparut', dormir: 'dormaient dormais dormi dormiez dormions dormit dort',
+    découvrir: 'découvert découvrirent', dégainer: 'dégaina', déjeuner: 'déjeunions', devoir: 'dûmes', enfouir: 'enfouit',
+    entendre: 'entendit', entrer: 'entra entré', envoyer: 'envoyiez', essuyer: 'essuyions', expliquer: 'expliqué',
+    avoir: 'eu eurent eus eut eûtes avaient avais avait avions', fabriquer: 'fabriquions fabriqué',
+    faire: 'faisaient faisais faisait faisiez faisions fait firent fit fîmes', fermer: 'fermai',
+    finir: 'fini finirent finis finissais finissait finissions finit finîmes', fleurir: 'fleurissaient', franchir: 'franchi franchis',
+    frapper: 'frappas', être: 'furent fus fut fûmes étaient étais était étiez étions été', gagner: 'gagnions', gazouiller: 'gazouillait',
+    goûter: 'goûté', grandir: 'grandi grandirent grandissait grandit', grand: 'grands', grimper: 'grimpa', habiter: 'habitait habitions',
+    hurler: 'hurla hurlèrent', interroger: 'interrogea interrogeait', inviter: 'inviter', jouer: 'jouaient jouais jouait jouent jouions jouèrent joué',
+    klaxonner: 'klaxonna', laisser: 'laissa', lancer: 'lançaient', lever: 'leva levée', lire: 'lisais lisait lisiez lu lurent lus lut lûmes',
+    manger: 'mangea mangeais mangeâtes mangions mangèrent mangé', marcher: 'marchâmes marché', mettre: 'mettais mirent mis mit',
+    monter: 'monta montées', nager: 'nageais', naître: 'née', obtenir: 'obtînmes', obéir: 'obéissiez obéit obéîtes', offrir: 'offert',
+    oublier: 'oubliiez', ouvrir: 'ouvert ouvris ouvrit ouvrîmes', parler: 'parlais', partager: 'partageâmes',
+    partir: 'partaient partie parties partis partit', parvenir: 'parvins', passer: 'passa', peindre: 'peint', perdre: 'perdit perdu perdîtes',
+    petit: 'petite', placer: 'placèrent', pleurer: 'pleurer pleuré', plonger: 'plongeait', plier: 'pliiez', pleuvoir: 'plu', porter: 'portait',
+    pousser: 'poussai poussas', pouvoir: 'pouvais pu purent pus', prendre: 'prenais prenait prirent pris prit', promettre: 'promis',
+    précipiter: 'précipitai', préparer: 'préparé', pêcher: 'pêchèrent', raconter: 'racontais', rager: 'rageais', ranger: 'rangiez rangé',
+    ravi: 'ravies', recevoir: 'reçu reçut', reconnaître: 'reconnus', regarder: 'regardai', remplir: 'remplirent', rentrer: 'rentrées rentrés',
+    rester: 'restés', retrouver: 'retrouvé', revenir: 'revenues revinrent revint', rire: 'ri rit', ronger: 'rongeais',
+    rougir: 'rougi rougissais rougit', réparer: 'réparer réparé', répondre: 'répondit', réussir: 'réussi réussis réussissaient',
+    "s'enfuir": "s'enfuit", "s'envoler": "s'envolèrent", saisir: 'saisit', sauter: 'sauta sauté', savoir: 'savions su sûmes',
+    'se dresser': 'dressait', 'se rouler': 'roula', sommeiller: 'sommeillait', sonner: 'sonna sonnait sonné', sortir: 'sorti sortirent sortis',
+    surgir: 'surgirent surgit', surprendre: 'surpris', tenir: 'tins tint tînmes', tomber: 'tombait tombée', tourner: 'tourna',
+    travailler: 'travaillaient travailliez', traverser: 'traversa traversâtes traversèrent', trembler: 'tremblais', trouver: 'trouva trouvai',
+    vaincre: 'vainquirent', venir: 'venaient venait veniez venue venues venus vinrent vins vint vîntes', vendre: 'vendu',
+    voir: 'virent vis vit voyait voyions vu', vivre: 'vivais vécurent', voler: 'volèrent', vouloir: 'voulais voulu voulûtes',
+    voyager: 'voyageais', éclater: 'éclata', écouter: 'écoutai', écrire: 'écrit écrivit', éteindre: 'éteint', étudier: 'étudiions',
+  };
+  const LEMMAS = {};
+  for (const [lemma, forms] of Object.entries(groups)) for (const f of forms.split(' ')) LEMMAS[f] = lemma;
+
+  // Réponses qui se tapent sans indice : homophones, auxiliaires, terminaisons seules.
+  const NO_HINT = new Set(['a', 'à', 'as', 'ai', 'avons', 'avez', 'ont', 'es', 'est', 'et', 'ou', 'où', 'sont', 'sommes',
+    'suis', 'êtes', "c'est", "c'était", 'ce sont', 'quel', 'quelle', 'quels', 'quelles', "qu'elle", "qu'elles", "s'est",
+    "s'était", 'se sont', "t'a", "t'es", "m'a", "n'a", 'er', 'é', 'ée', 'ut', 'rien']);
+
+  window.ReviFun.keyboardHints = { LEMMAS, NO_HINT };
 })();
 
 </script>
@@ -5900,7 +6339,7 @@ ReviFun.registerExercise({
       C('Autrefois, je ___ dans un petit village.', ['vivais', 'vécus'], 'Autrefois, une situation qui dure → imparfait.', 'vivais'),
       C('Je ___ la porte et j\'entrai.', ['poussai', 'poussais'], 'Une suite d\'actions → passé simple.', 'poussai'),
       C('Il faisait froid et je ___ de froid.', ['tremblais', 'tremblai'], 'Le décor, ce qui dure → imparfait.', 'tremblais'),
-      C('Tout à coup, je ___ le loup.', ['aperçus', 'apercevais'], '« Tout à coup » → passé simple.', 'aperçus'),
+      C('Tout à coup, j\'___ le loup.', ['aperçus', 'apercevais'], '« Tout à coup » → passé simple.', 'aperçus'),
       E('Je marchai vers la porte et je l\'[ouvrais|ouvris] d\'un coup.', '« D\'un coup » : action précise → j\'ouvris.'),
       S('-ai ou -ais ?', ['-ai (passé simple)', '-ais (imparfait)'], [['Soudain, je cri___.', 0], ['Tous les jours, je cri___.', 1], ['Un jour, je gagn___.', 0], ['Souvent, je gagn___.', 1], ['Tout à coup, je sursaut___.', 0], ['Autrefois, je jou___ ici.', 1]], 'Action précise → -ai ; habitude → -ais.', ['ai', 'ais']),
       P('Pour choisir entre « je chantai » et « je chantais », je remplace « je » par…', ['il', 'nous', 'tu'], 'il chanta (passé simple) ou il chantait (imparfait).'),
@@ -6037,7 +6476,7 @@ ReviFun.registerExercise({
       P('Quel temps raconte les actions de premier plan, face à l\'imparfait ?', ['le passé simple', 'le présent', 'le futur'], 'Imparfait = arrière-plan ; passé simple = premier plan.'),
       M('Relie chaque phrase à sa valeur', [['La maison était grande et vieille.', 'description'], ['Chaque été, nous allions à la mer.', 'habitude'], ['Je dormais quand l\'orage éclata.', 'action secondaire'], ['Les enfants étaient en train de jouer.', 'fait en cours']], 'Les quatre valeurs de l\'imparfait.'),
       S('Quelle valeur ?', ['Description', 'Habitude'], [['Le ciel était gris.', 0], ['Tous les soirs, il lisait.', 1], ['Mamie avait les yeux bleus.', 0], ['Le dimanche, nous allions au parc.', 1], ['La forêt semblait immense.', 0], ['Souvent, je rêvais de dragons.', 1]], 'Ce à quoi ressemblait quelque chose → description ; ce qui se répétait → habitude.'),
-      C('Quand j\'étais petit, je ___ peur du noir.', ['avais', 'eus', 'ai eu', 'aurai'], 'Une situation qui durait → imparfait.'),
+      C('Quand j\'étais petit, j\'___ peur du noir.', ['avais', 'eus', 'ai eu', 'aurai'], 'Une situation qui durait → imparfait.'),
       C('Le soleil ___ et les oiseaux chantaient.', ['brillait', 'brilla', 'a brillé', 'brille'], 'Une description → imparfait.'),
       C('Il ___ ses devoirs quand le téléphone sonna.', ['faisait', 'fit', 'a fait', 'fera'], 'Action en cours, interrompue → imparfait.'),
       P('Vrai ou faux : « L\'imparfait sert à raconter une action soudaine. »', ['Vrai', 'Faux'], 'Faux : une action soudaine, c\'est le passé simple (ou le passé composé).', 'Faux'),
@@ -6621,13 +7060,16 @@ ReviFun.registerExercise({
     const s = R.save;
     if (it.requires && it.requires.stars && R.totalStars() < it.requires.stars) return false;
     if (it.requires && it.requires.item && !s.owned.includes(it.requires.item)) return false;
-    if (!R.house.isRoomUnlocked(it.room)) return false;
+    // La clé d'une pièce s'achète avant que la pièce soit ouverte.
+    if (!R.house.isRoomUnlocked(it.room) && R.house.ROOMS[it.room].unlock.item !== it.id) return false;
     return true;
   }
 
   function lockReason(it) {
     const s = R.save;
-    if (!R.house.isRoomUnlocked(it.room)) return `🔒 S'ouvre à ${R.house.ROOMS[it.room].unlock.owned} objets`;
+    if (!R.house.isRoomUnlocked(it.room) && R.house.ROOMS[it.room].unlock.item !== it.id) return R.house.ROOMS[it.room].unlock.item
+      ? `🔒 Il faut d'abord : ${esc(R.getItem(R.house.ROOMS[it.room].unlock.item).name)}`
+      : `🔒 S'ouvre à ${R.house.ROOMS[it.room].unlock.owned} objets`;
     if (it.requires && it.requires.stars && R.totalStars() < it.requires.stars) return `🔒 ${it.requires.stars} ⭐ nécessaires`;
     if (it.requires && it.requires.item && !s.owned.includes(it.requires.item)) return `🔒 Il faut : ${esc(R.getItem(it.requires.item).name)}`;
     return '';
@@ -6684,7 +7126,7 @@ ReviFun.registerExercise({
           const r = R.house.ROOMS[id];
           const open = R.house.isRoomUnlocked(id);
           return `<button type="button" class="chip ${id === room ? 'active' : ''}" data-room="${id}" ${open ? '' : 'disabled'}>
-            ${r.emoji} ${esc(r.name)}${open ? '' : ` 🔒 ${R.save.owned.length}/${r.unlock.owned}`}</button>`;
+            ${r.emoji} ${esc(r.name)}${open ? '' : r.unlock.item ? ` 🔒 ${R.getItem(r.unlock.item).price} 🐟` : ` 🔒 ${R.save.owned.length}/${r.unlock.owned}`}</button>`;
         }).join('')}
       </div>
       <div class="scene-wrap ${editing ? 'editing' : ''}">${R.house.sceneSVG(room, catSpot)}</div>
@@ -6934,9 +7376,9 @@ ReviFun.registerExercise({
     const g = app.querySelector(`.scene .item[data-item="${it.id}"]`);
     if (g) g.classList.add('pop-in');
     R.fx.sakura(40);
-    const wasLocked = Object.keys(R.house.ROOMS).filter(id => R.house.ROOMS[id].unlock && s.owned.length === R.house.ROOMS[id].unlock.owned);
+    const wasLocked = Object.keys(R.house.ROOMS).filter(id => { const u = R.house.ROOMS[id].unlock; return u && (u.item ? u.item === it.id : s.owned.length === u.owned); });
     R.fx.toast(wasLocked.length
-      ? `🎉 Le <b>${esc(R.house.ROOMS[wasLocked[0]].name)}</b> est maintenant ouvert !`
+      ? (R.house.ROOMS[wasLocked[0]].openMsg || `🎉 Le <b>${esc(R.house.ROOMS[wasLocked[0]].name)}</b> est maintenant ouvert !`)
       : `✨ ${esc(it.name)} est dans ta maison !`, 2800);
     setTimeout(announceTrophies, 2900);
   }
@@ -6985,6 +7427,7 @@ ReviFun.registerExercise({
       <section class="panel">
         <h3>⚙️ Réglages</h3>
         <label class="switch"><input id="sound" type="checkbox" ${s.sound ? 'checked' : ''}> Sons et miaulements</label>
+        <label class="switch"><input id="keyboard" type="checkbox" ${s.keyboard ? 'checked' : ''}> ⌨️ Mode clavier : taper les réponses au lieu de choisir</label>
         ${R.storageOk ? '' : '<p class="warn">⚠️ Ce navigateur ne permet pas de sauvegarder. Ouvre l\'appli depuis un vrai navigateur (Chrome, Safari, Firefox).</p>'}
       </section>
 
@@ -7013,6 +7456,7 @@ ReviFun.registerExercise({
       s.catColor = b.dataset.coat; R.persist(); R.fx.play('meow'); renderMe();
     }));
     app.querySelector('#sound').addEventListener('change', e => { s.sound = e.target.checked; R.persist(); });
+    app.querySelector('#keyboard').addEventListener('change', e => { s.keyboard = e.target.checked; R.persist(); });
 
     const exp = app.querySelector('#export');
     exp.value = R.exportCode();
@@ -7087,13 +7531,14 @@ ReviFun.registerExercise({
     go(b.dataset.tab);
   }));
 
-  // index.html#demo, #demo/lessons, #demo/shop, #demo/me, #demo/jardin, #demo/lesson/<id>
+  // index.html#demo, #demo/lessons, #demo/shop, #demo/me, #demo/<pièce>, #demo/boutique/<pièce>, #demo/lesson/<id>
   const demo = location.hash.match(/^#demo(?:\/([\w-]+))?(?:\/([\w-]+))?/);
   if (demo) {
     R.startDemo();
     document.body.classList.add('demo');
     const [, a, b] = demo;
-    if (a === 'jardin') { room = 'jardin'; go('house'); }
+    if (R.house.ROOMS[a]) { room = a; go('house'); }
+    else if (a === 'boutique' && R.house.ROOMS[b]) { shopRoom = b; go('shop'); }
     else if (a === 'lesson' && b) R.lesson.showSheet(b);
     else if (a === 'quiz' && b) R.lesson.startQuiz(b);
     else go(['lessons', 'shop', 'me'].includes(a) ? a : 'house');
